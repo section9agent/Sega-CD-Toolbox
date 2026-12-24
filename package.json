@@ -1,0 +1,100 @@
+{
+  "name": "sega-cd-toolbox",
+  "productName": "Sega CD Toolbox",
+  "version": "1.0.0",
+  "description": "Make video discs, chip-music discs and homebrew discs for the Sega CD",
+  "main": "main.js",
+  "author": "Emmanuel Hoachlander",
+  "license": "AGPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/section9agent/Sega-CD-Toolbox.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/run.js",
+    "dist": "electron-builder --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9",
+    "ffmpeg-static": "^5.2.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "@fontsource/press-start-2p": "^5.1.0",
+    "@fontsource/vt323": "^5.1.0"
+  },
+  "build": {
+    "appId": "com.section9agent.segacdtoolbox",
+    "artifactName": "Sega-CD-Toolbox-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "main.js",
+      "preload.js",
+      "service.js",
+      "ui/**",
+      "core/**",
+      "examples/**",
+      "LICENSE",
+      "CREDITS.md"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**",
+      "bin/**",
+      "core/**",
+      "examples/**",
+      "service.js"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "section9agent",
+        "repo": "Sega-CD-Toolbox",
+        "releaseType": "draft"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "ui/icon.png",
+      "files": [
+        "bin/win32-x64/**"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "portable": {
+      "artifactName": "Sega-CD-Toolbox-${version}-portable.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "icon": "ui/icon.png",
+      "files": [
+        "bin/linux-x64/**"
+      ]
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "ui/icon.png",
+      "identity": null,
+      "files": [
+        "bin/darwin-${arch}/**"
+      ]
+    }
+  }
+}
