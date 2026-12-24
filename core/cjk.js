@@ -1,0 +1,19 @@
+'use strict';
+// Japanese, Chinese and Korean text: GNU Unifont glyphs, disc encoding, and guessing the encoding of old text files.
+const fs=require('fs'),path=require('path'),zlib=require('zlib'); let D;
+function data(){ if(D) return D; const b=zlib.gunzipSync(fs.readFileSync(path.join(__dirname,'cjk.bin.gz'))); const n=b.readUInt32BE(0),j=b.readUInt32BE(4); let o=8; const idx=(k)=>{ const m=new Map(); for(let i=0;i<k;i++) m.set(b.readUInt16BE(o+i*2),i); o+=k*2; return m; }; const m=idx(n),g=o; o+=n*32; const mj=idx(j),gj=o; o+=j*32; return D={b,m,g,mj,gj,a:o}; }
+const has=c=>data().m.has(c); const isAsian=s=>/[\u3000-\u30ff\u3105-\u318e\u31a0-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\u1100-\u11ff\uf900-\ufaff\uff00-\uffef]/.test(s||'');
+/* tidy a string down to ASCII plus characters we have a 16x16 glyph for */
+function clean(s){ s=String(s||'').normalize('NFC').replace(/[\uff61-\uff9f]+/g,x=>x.normalize('NFKC')).replace(/[\uff01-\uff5e]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xfee0)).replace(/[\u3000\u00a0]/g,' ').replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2010-\u2015\u2212]/g,'-').replace(/\u2026/g,'...'); let o=''; for(const c of s){ const k=c.codePointAt(0); if(k>=32&&k<127) o+=c; else if(k<65536&&has(k)) o+=c; else o+=c.normalize('NFKD').replace(/[^\x20-\x7e]/g,''); } return o; }
+const style=(p,texts)=>p==='jp'?true:p==='cn'?false:texts.some(t=>/[\u3040-\u30ff]/.test(t));
+function glyph(c,jp){ const d=data(); const j=jp?d.mj.get(c):undefined; const o=j!==undefined?d.gj+j*32:d.g+d.m.get(c)*32; return d.b.subarray(o,o+32); } const ascii=c=>{ const o=data().a+(c-32)*16; return data().b.subarray(o,o+16); };
+class Glyphs{ constructor(jp){ this.jp=jp; this.map=new Map(); }
+  put(b,o,s,n){ let i=0; for(const c of clean(s)){ const k=c.charCodeAt(0); if(k<127){ if(i+1>n) break; b[o+i++]=k; } else { if(i+2>n) break; let g=this.map.get(k); if(g===undefined){ g=this.map.size; if(g>=976) throw new Error('This disc uses more than 976 different Asian characters. Shorten some names or split it over two discs.'); this.map.set(k,g); } b[o+i++]=0x80|Math.floor(g/255); b[o+i++]=g%255+1; } } while(i<n) b[o+i++]=0; }
+  file(){ const o=new Uint8Array(1536+Math.max(1,this.map.size)*32); for(let c=32;c<128;c++) o.set(ascii(c),(c-32)*16); let i=0; for(const k of this.map.keys()) o.set(glyph(k,this.jp),1536+32*i++); return o; } }
+/* ---- reading text files saved in old Asian encodings ---- */
+const COMMON='春夏秋冬的一是不了在人有我他这個个们中来上大为和国地到以说時时要就出会可也你对生能而子那得于着下自之年过過發发後后作里用道行所然家种事成方多经經么去法学學如都同现現当當没没有動动面起看定天分还還进進好小部其些主样樣理心她本前開开但因只从從想实實日月夜空海風风星花雪雨光影愛爱夢梦戦战闘斗城森山川火水章節节回序終终始曲歌音楽乐舞世界電电車车東京南北西第三二四五六七八九十';
+const HAN=new Set(COMMON),KOR=new Set('이다는을가의에를하고은한지기로도리사어자나서시인대아들그수일니라해정과있주보장전만제부상게여스구원러면소우안오음악별밤바람하늘꿈사랑시작끝');
+function score(t,e){ let s=0,n=0; for(const c of t){ const k=c.codePointAt(0); if(k<128) continue; n++; if(k>=0x3040&&k<=0x30ff) s+=/jis|jp/.test(e)?3:-1; else if(HAN.has(c)) s+=2.5; else if(k>=0xac00&&k<=0xd7a3) s+=KOR.has(c)?3:.8; else if(k>=0x4e00&&k<=0x9fff) s+=e==='euc-kr'?-1.5:.5; else if(k>=0x3000&&k<=0x303f||k>=0xff01&&k<=0xff5e) s+=1; else if(k>=0xff61&&k<=0xff9f) s-=2; else s-=1.5; } return n?s/n:0; }
+const ENC=['shift_jis','euc-jp','gb18030','big5','euc-kr'];
+function decode(buf,force){ buf=Buffer.from(buf); if(force&&force!=='auto') return new TextDecoder(force).decode(buf); if(buf[0]===0xff&&buf[1]===0xfe) return new TextDecoder('utf-16le').decode(buf); if(buf[0]===0xfe&&buf[1]===0xff) return new TextDecoder('utf-16be').decode(buf); try{ return new TextDecoder('utf-8',{fatal:true}).decode(buf); }catch{} let best=null,bs=-9; for(const e of ENC){ try{ const t=new TextDecoder(e,{fatal:true}).decode(buf),s=score(t,e); if(s>bs){ bs=s; best=t; } }catch{} } return best!==null&&bs>0?best:buf.toString('latin1'); }
+module.exports={has,isAsian,clean,style,glyph,ascii,Glyphs,decode,score};

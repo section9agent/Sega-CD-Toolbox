@@ -1,7 +1,7 @@
 {
   "name": "sega-cd-toolbox",
   "productName": "Sega CD Toolbox",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Make video discs, chip-music discs and homebrew discs for the Sega CD",
   "main": "main.js",
   "author": "Emmanuel Hoachlander",
@@ -43,7 +43,8 @@
       "bin/**",
       "core/**",
       "examples/**",
-      "service.js"
+      "service.js",
+      "sgdk/**"
     ],
     "publish": [
       {
@@ -60,7 +61,8 @@
       ],
       "icon": "ui/icon.png",
       "files": [
-        "bin/win32-x64/**"
+        "bin/win32-x64/**",
+        "sgdk/**"
       ]
     },
     "nsis": {
@@ -77,7 +79,13 @@
       "category": "AudioVideo",
       "icon": "ui/icon.png",
       "files": [
-        "bin/linux-x64/**"
+        "bin/linux-x64/**",
+        "sgdk/inc/**",
+        "sgdk/lib/**",
+        "sgdk/changed/**",
+        "sgdk/*.txt",
+        "sgdk/COPYING.RUNTIME",
+        "sgdk/bin/*.jar"
       ]
     },
     "mac": {
@@ -93,7 +101,13 @@
       "icon": "ui/icon.png",
       "identity": null,
       "files": [
-        "bin/darwin-${arch}/**"
+        "bin/darwin-${arch}/**",
+        "sgdk/inc/**",
+        "sgdk/lib/**",
+        "sgdk/changed/**",
+        "sgdk/*.txt",
+        "sgdk/COPYING.RUNTIME",
+        "sgdk/bin/*.jar"
       ]
     }
   }

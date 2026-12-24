@@ -1,0 +1,23 @@
+'use strict';
+// Movie conversion for 32X discs. Stream file: 1 header sector, then groups of 30 pictures (150 sectors). A group's first sector lists each picture's offset and size.
+const fs=require('fs'),os=require('os'),path=require('path'); const {spawn}=require('child_process'); const {Worker}=require('worker_threads'); const S=require('./stream'),A=require('./adpcm'),V=require('./video');
+const GOP=30,FB=10240;
+function shape(dar){ const PAR=14/15; let w=320,h=Math.round(320*PAR/dar/8)*8; if(h>200){ h=200; w=Math.round(200*dar/PAR/8)*8; } return {w:Math.max(128,Math.min(320,w)),h:Math.max(64,h)}; }
+async function encode(file,out,{stereo=true,start=0,length=0,volume=0,pal=false,signal,onProgress}={}){
+  const info=await V.probe(file),{w,h}=shape(info.dar),ch=stereo?2:1,fps=A.FPS,ab=A.bytes(ch); const cut=start?['-ss',String(start)]:[],len=length?['-t',String(length)]:[]; const dur=length||Math.max(0,info.duration-start); const FF=V.ffmpeg();
+  const pcm=out+'.pcm'; if(info.audio){ const a=await V.run([...cut,'-i',file,...len,'-vn','-ac',String(ch),'-af',`volume=${volume}dB,highpass=f=25,acompressor=threshold=-16dB:ratio=1.8:attack=10:release=180:makeup=3dB,alimiter=limit=0.95:level=0,aresample=${Math.round(A.RATE)}:filter_size=64`,'-f','f32le','-y',pcm]); if(a.code) throw new Error('Sound conversion failed: '+a.err.slice(-300)); }
+  const af=info.audio?fs.openSync(pcm,'r'):null; const ar=(w*14/15/h).toFixed(5); const vf=`scale=iw*sar:ih,setsar=1,crop='min(iw,ih*${ar})':'min(ih,iw/${ar})',fps=${fps.toFixed(6)},scale=${w}:${h}:flags=lanczos,unsharp=3:3:0.3,format=rgb24`;
+  const ff=spawn(FF,['-hide_banner','-nostdin','-v','error',...cut,'-i',file,...len,'-an','-sn','-vf',vf,'-f','rawvideo','-pix_fmt','rgb24','pipe:1']); let ferr=''; ff.stderr.on('data',d=>ferr+=d);
+  const fb=w*h*3,cb=fb*GOP,fd=fs.openSync(out,'w'); fs.writeSync(fd,Buffer.alloc(2048)); const nW=Math.max(1,Math.min(16,os.cpus().length)),workers=[]; let done=0,total=0; const est=Math.ceil(dur*fps); let ast=[]; let nextA=0; const wait=new Map();
+  /* sound is packed in order because each picture carries on from the one before */
+  const place=(id,cnt,lens,flags,data)=>{ const o=Buffer.alloc(cnt*FB); o.write('GP32',0,'latin1'); o.writeUInt16BE(cnt,4); let pos=2048,at=0; const raw=Buffer.alloc(A.N*ch*4); for(let k=0;k<cnt;k++){ let f=()=>0; if(af!==null){ raw.fill(0); fs.readSync(af,raw,0,raw.length,(id*GOP+k)*raw.length); f=(c,i)=>raw.readFloatLE((i*ch+c)*4); } const n=ab+lens[k]; A.packet(o,pos,{ch,pal,f,st:ast,flags:flags[k]|(k?0:1),bw:w>>3,bh:h>>3,words:n>>1}); o.set(data.subarray(at,at+lens[k]),pos+ab); at+=lens[k]; o.writeUInt32BE(pos,16+k*8); o.writeUInt32BE(n,20+k*8); pos+=n; if(pos<(k+1)*FB) pos=(k+1)*FB; } fs.writeSync(fd,o,0,o.length,2048+id*GOP*FB); };
+  try{ await new Promise((ok,no)=>{ const queue=[],idle=[]; let cur=Buffer.allocUnsafe(cb),fill=0,id=0,ended=false,act=0; const fin=()=>{ if(ended&&!queue.length&&!act) ok(); };
+      const give=()=>{ while(idle.length&&queue.length){ const k=idle.pop(),j=queue.shift(); act++; k.postMessage(j,[j.frames.buffer]); } if(queue.length<nW&&ff.stdout.isPaused()) ff.stdout.resume(); fin(); };
+      const push=bytes=>{ const f=new Uint8Array(bytes); f.set(cur.subarray(0,bytes)); queue.push({id:id++,frames:f,w,h,ab}); total+=bytes/fb; if(queue.length>=nW+1) ff.stdout.pause(); give(); };
+      for(let i=0;i<nW;i++){ const k=new Worker(path.join(__dirname,'video32-worker.js')); workers.push(k); idle.push(k); k.on('error',no); k.on('message',m=>{ act--; idle.push(k); wait.set(m.id,m); try{ while(wait.has(nextA)){ const q=wait.get(nextA); wait.delete(nextA); place(q.id,q.lens.length,q.lens,q.flags,q.data); done+=q.lens.length; nextA++; } }catch(e){ return no(e); } onProgress&&onProgress(Math.min(1,done/Math.max(1,est)),done); give(); }); }
+      ff.stdout.on('data',d=>{ let p=0; while(p<d.length){ const k=Math.min(cb-fill,d.length-p); d.copy(cur,fill,p,p+k); fill+=k; p+=k; if(fill===cb){ push(cb); fill=0; } } }); ff.on('error',no);
+      ff.on('close',c=>{ if(c&&!total&&!fill) return no(new Error('Could not decode video: '+ferr.slice(-300))); const whole=fill-fill%fb; ended=true; if(whole>=fb*3||(!total&&whole)) push(whole); give(); }); if(signal) signal.addEventListener('abort',()=>{ ff.kill(); no(new Error('Cancelled')); }); });
+  } finally { workers.forEach(k=>k.terminate()); if(af!==null) fs.closeSync(af); fs.rmSync(pcm,{force:true}); }
+  fs.writeSync(fd,S.header({type:3,spf:5,nframes:total,r:S.RATES.hi,ch:1}),0,2048,0); fs.closeSync(fd); return {file:out,nframes:total,tw:w>>3,th:h>>3,fps,rate:A.RATE,ch,size:2048+total*FB};
+}
+module.exports={encode,shape,GOP};

@@ -20,6 +20,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: Java runtime for SGDK's converter
+        if: runner.os == 'Windows'
+        shell: bash
+        run: test -d sgdk/jre || jlink --add-modules java.base,java.desktop,java.logging,jdk.crypto.mscapi,jdk.crypto.ec --strip-debug --no-header-files --no-man-pages --compress zip-9 --output sgdk/jre
       - run: npm install --no-audit --no-fund
       - run: npm test
       - run: npx electron-builder ${{ matrix.args }} --publish always

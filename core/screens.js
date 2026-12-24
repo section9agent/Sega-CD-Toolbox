@@ -20,7 +20,7 @@ function pack(tiles,attr,pal,tw,th,parm,max=1000){
   for(let t=0;t<n;t++) w16(b,168+t*2,attr[t]<<13|idx[map[t]]);
   for(let u=0;u<uniq.length;u++) if(alive[u]) b.set(uniq[u].d,2432+idx[u]*32); return b;
 }
-const screen=(enc,rgb,{np=3,dither=10,parm}={})=>{ const r=enc.image(rgb,40,28,np,dither); return pack(r.tiles,r.attr,r.pal,40,28,parm); };
+const screen=(enc,rgb,{np=3,dither=10,parm,max}={})=>{ const r=enc.image(rgb,40,28,np,dither); return pack(r.tiles,r.attr,r.pal,40,28,parm,max); };
 function art(enc,rgb,dither=8){ const r=enc.image(rgb,16,16,1,dither); const b=new Uint8Array(64+8192); b.set([65,82,84,49]); for(let i=0;i<16;i++)w16(b,8+i*2,r.pal[i]); b.set(r.tiles.subarray(0,8192),64); return b; }
 // indexed picture (for colour-cycling visuals): px = 320x224 bytes (pal<<4|index), pal = 48 md colours
 function indexed(px,pal,parm){ const tiles=new Uint8Array(1120*32),attr=new Uint8Array(1120); for(let t=0;t<1120;t++){const bx=t%40*8,by=(t/40|0)*8;attr[t]=px[by*320+bx]>>4;for(let y=0;y<8;y++)for(let x=0;x<8;x+=2){const o=(by+y)*320+bx+x;tiles[t*32+y*4+(x>>1)]=(px[o]&15)<<4|px[o+1]&15;}} const p=new Uint16Array(64);p.set(pal); return pack(tiles,attr,p,40,28,parm); }

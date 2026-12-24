@@ -2,7 +2,7 @@
 #ifndef PROTO_H
 #define PROTO_H
 typedef unsigned char u8; typedef unsigned short u16; typedef unsigned long u32; typedef signed char s8; typedef short s16; typedef long s32;
-enum { C_LOAD=1, C_PLAY, C_PAUSE, C_RESUME, C_STOP };
+enum { C_LOAD=1, C_PLAY, C_PAUSE, C_RESUME, C_STOP, C_DISC, C_EJECT };
 enum { ST_STREAM=1, ST_BUFFER=2, ST_ENDED=4, ST_PAUSED=8 };
 #define FILE_OFF 0x8000
 typedef struct { u16 type; u16 flags; u32 frame; u16 epoch; u16 parity; u16 rsv[10]; } Deliver; /* at bank+0; type 0 none 1 video 2 music; flags bit0 snapshot bit1 file */

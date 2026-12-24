@@ -244,6 +244,8 @@ Analog screen sections in relation to VCounter:
 -------------------------------------------------------------------------------------------
 */
 
+#include "../../mars.h"
+void mars_to(cc_u32f t); void mars_wrap(cc_u32f n);
 void ClownMDEmu_Iterate(ClownMDEmu* const clownmdemu)
 {
 	ClownMDEmu_State* const state = &clownmdemu->state;
@@ -312,6 +314,7 @@ void ClownMDEmu_Iterate(ClownMDEmu* const clownmdemu)
 			if (scanline == -1)
 			{
 				clownmdemu->vdp.state.currently_in_vblank = cc_false;
+				if (mars_present) { mars_to(current_mega_drive_cycle.cycle); mars_vblank(0); }
 
 				/* Reload H-Int counter at the top of the screen, just like real hardware does. */
 				/* TODO: Try moving this to other scanlines, to see if any are more accurate. */
@@ -320,6 +323,7 @@ void ClownMDEmu_Iterate(ClownMDEmu* const clownmdemu)
 			else if (scanline == console_vertical_resolution)
 			{
 				clownmdemu->vdp.state.currently_in_vblank = cc_true;
+				if (mars_present) { mars_to(current_mega_drive_cycle.cycle); mars_vblank(1); }
 
 				/* Do V-Int. */
 				/* TODO: This SHOULD occur around H-scroll 0x1FF. */
@@ -372,6 +376,8 @@ void ClownMDEmu_Iterate(ClownMDEmu* const clownmdemu)
 		++state->mega_cd.stop_watch;
 		{ extern void CDC_LineTick(CDC_State*, CDC_SectorReadCallback, const void*); CDC_LineTick(&clownmdemu->mega_cd.cdc, clownmdemu->callbacks->cd_sector_read, clownmdemu->callbacks->user_data); }
 
+		if (mars_present) mars_to(current_mega_drive_cycle.cycle);
+
 		++scanline;
 
 		if (scanline == console_vertical_resolution + bottom_border + VDP_LINES_BOTTOM_BLANKING)
@@ -388,6 +394,8 @@ void ClownMDEmu_Iterate(ClownMDEmu* const clownmdemu)
 	SyncCDDA(&cpu_callback_user_data, clownmdemu->configuration.tv_standard == CLOWNMDEMU_TV_STANDARD_PAL ? CLOWNMDEMU_DIVIDE_BY_PAL_FRAMERATE(44100) : CLOWNMDEMU_DIVIDE_BY_NTSC_FRAMERATE(44100));
 	for (i = 0; i < CC_COUNT_OF(cpu_callback_user_data.sync.io_ports); ++i)
 		SyncIOPort(&cpu_callback_user_data, cycles_per_frame_mega_drive, i);
+
+	if (mars_present) { mars_to(cycles_per_frame_mega_drive.cycle); mars_wrap(cycles_per_frame_mega_drive.cycle); }
 
 	/* Fire IRQ1 if needed. */
 	/* TODO: This is a hack. Look into when this interrupt should actually be done. */

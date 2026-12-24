@@ -1,0 +1,9 @@
+'use strict';
+// Draws 32X screens for the app by running the real 32X program in the emulator.
+const fs=require('fs'),path=require('path'); let x,buf; const mem=()=>new Uint8Array(x.memory.buffer);
+function start(){ const mod=new WebAssembly.Module(fs.readFileSync(path.join(__dirname,'emu.wasm'))),imp={}; for(const i of WebAssembly.Module.imports(mod)) (imp[i.module]??={})[i.name]=()=>0; x=new WebAssembly.Instance(mod,imp).exports; x._initialize&&x._initialize(); buf=x.m32_buf(); boot(); }
+function boot(){ const p=fs.readFileSync(path.join(__dirname,'engine','mars.bin')); mem().set(p,buf); x.m32_start(p.length); x.m32_field(0,-1); }
+const put=(what,off,data)=>{ for(let i=0;i<data.length;i+=0x4000){ const c=data.subarray(i,i+0x4000); let w=what,o=off+i; if(what===2&&o>=65536){ w=6; o-=65536; } mem().set(c,buf); x.m32_data(w,o,0,c.length>>1); } };
+/* scr: SC32 file. opts: frames to run first, art: ART file and place, vu: levels, count: pictures to return */
+function render(scr,{frames=40,art,ax=0,ay=0,vu=[0,0,0,0,0,0],count=1,every=2}={}){ if(!x) start(); const f=n=>{ mem().set(vu,buf+200000); for(let i=0;i<n;i++) x.m32_field(0,200000); }; const r=o=>scr[o]<<8|scr[o+1]; x.m32_cmd(11,0,0); f(3); put(7,0,scr.subarray(64,576)); x.m32_cmd(8,0,256); const par=new Uint8Array(32); par.set(scr.subarray(4,20)); par.set(scr.subarray(24,40),16); put(7,512,par); let o=2048; const fl=r(20); if(fl&2){ put(3,0,scr.subarray(o,o+16384)); o+=16384; } if(fl&1) put(2,0,scr.subarray(o,o+71680)); x.m32_cmd(7,r(6),1); f(3); if(art){ put(4,0,art.subarray(2048)); put(7,0,art.subarray(8,200)); x.m32_cmd(8,160,96); x.m32_cmd(9,ax<<8|ay,art.hidden?0:128); } x.m32_cmd(10,32,1); f(frames); const out=[]; for(let i=0;i<count;i++){ mem().set(vu,buf+200000); x.m32_field(1,200000); out.push(new Uint8ClampedArray(x.memory.buffer,x.emu_fb(),320*224*4).slice()); if(count>1) f(every-1); } return count>1?out:out[0]; }
+module.exports={render};

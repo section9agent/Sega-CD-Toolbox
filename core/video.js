@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('fs'),os=require('os'),path=require('path'); const {spawn,execFile}=require('child_process'); const {Worker}=require('worker_threads'); const S=require('./stream');
-let FF='ffmpeg'; const setFfmpeg=p=>{FF=p||'ffmpeg';};
-const run=(args)=>new Promise((ok,no)=>{ const p=spawn(FF,['-hide_banner','-nostdin',...args]); const out=[];let err=''; p.stdout.on('data',d=>out.push(d)); p.stderr.on('data',d=>{err+=d;if(err.length>2e5)err=err.slice(-1e5);}); p.on('error',no); p.on('close',c=>ok({code:c,out:Buffer.concat(out),err})); });
+let FF='ffmpeg'; const setFfmpeg=p=>{FF=p||'ffmpeg';}, ffmpeg=()=>FF;
+const run=(args)=>new Promise((ok,no)=>{ const p=spawn(FF,['-hide_banner','-nostdin',...args]); const out=[];let err=''; p.stderr.setEncoding('utf8'); p.stdout.on('data',d=>out.push(d)); p.stderr.on('data',d=>{err+=d;if(err.length>2e5)err=err.slice(-1e5);}); p.on('error',no); p.on('close',c=>ok({code:c,out:Buffer.concat(out),err})); });
 async function probe(file){ const r=await run(['-i',file]); const d=/Duration: (\d+):(\d+):([\d.]+)/.exec(r.err),v=/Stream.*Video:.*?(\d{2,5})x(\d{2,5})(?:.*?DAR (\d+):(\d+))?/.exec(r.err); if(!v) throw new Error('No video found in '+path.basename(file)); const w=+v[1],h=+v[2];
   const chapters=[...r.err.matchAll(/Chapter #\d+:\d+: start ([\d.]+), end [\d.]+(?:\s+Metadata:\s+title\s*: (.*))?/g)].map((m,i)=>({time:+m[1],name:(m[2]||'Chapter '+(i+1)).trim()}));
   return {duration:d?+d[1]*3600+ +d[2]*60+ +d[3]:0,width:w,height:h,dar:v[3]?v[3]/v[4]:w/h,audio:/Stream.*Audio:/.test(r.err),chapters}; }
@@ -32,4 +32,4 @@ async function encode(file,out,{stereo=true,dither=8,start=0,length=0,volume=0,s
   const h=S.header({type:1,spf:5,nframes:total,r,ch,tw,th}); fs.writeSync(fd,h,0,2048,0); fs.closeSync(fd); return {file:out,nframes:total,tw,th,fps,rate:S.rate(r),ch,size:2048+total*10240};
 }
 async function still(file,time,w=320,h=224){ const r=await run(['-ss',String(time),'-i',file,'-frames:v','1','-vf',`scale=${w}:${h}:flags=lanczos`,'-f','rawvideo','-pix_fmt','rgb24','pipe:1']); if(r.out.length<w*h*3) throw new Error('No picture at that time'); return new Uint8Array(r.out.subarray(0,w*h*3)); }
-module.exports={probe,shape,encode,still,setFfmpeg,run};
+module.exports={ffmpeg,probe,shape,encode,still,setFfmpeg,run};

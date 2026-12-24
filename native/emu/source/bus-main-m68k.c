@@ -16,6 +16,10 @@
 #define LOG_MAIN_CPU_BUS_ERROR_3(MESSAGE, ARG1, ARG2, ARG3) LogMessage(LOG_MAIN_CPU_BUS_ERROR_MESSAGE_PREFIX MESSAGE, LOG_MAIN_CPU_BUS_ERROR_ARGUMENTS, ARG1, ARG2, ARG3);
 
 /* https://github.com/Clownacy/clownmdemu-mcd-boot */
+#include "../../mars.h"
+static cc_u32f mars_t;
+void mars_to(cc_u32f t){ if(t>mars_t){ mars_sync((uint32_t)(t-mars_t)); mars_t=t; } }
+void mars_wrap(cc_u32f n){ mars_t=mars_t>n?mars_t-n:0; }
 static const cc_u16l megacd_boot_rom[] = {
 #include "mega-cd-boot-rom.c"
 };
@@ -422,6 +426,13 @@ cc_u16f M68kReadCallbackWithCycleWithDMA(const void* const user_data, const cc_u
 	cc_u16f value = 0;
 
 	callback_user_data->m68k_terminate_early = terminate_early;
+
+	if (mars_present && address >= 0x840000 && address < 0xA15400)
+	{
+		unsigned v;
+		if (address >= 0xA15100) mars_to(target_cycle.cycle);
+		if (mars_read(address, &v)) return v & 0xFFFF;
+	}
 
 	switch (address / 0x200000)
 	{
@@ -896,6 +907,12 @@ void M68kWriteCallbackWithCycle(const void* const user_data, const cc_u32f addre
 		mask |= 0x00FF;
 
 	callback_user_data->m68k_terminate_early = terminate_early;
+
+	if (mars_present && address >= 0x840000 && address < 0xA15400)
+	{
+		if (address >= 0xA15100) mars_to(target_cycle.cycle);
+		if (mars_write(address, value, mask)) return;
+	}
 
 	switch (address / 0x200000)
 	{

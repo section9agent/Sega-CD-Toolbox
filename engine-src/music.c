@@ -28,6 +28,7 @@ static void vis_reset(void){ u16 i; for(i=0;i<64;i++) sp[i].life=0; for(i=0;i<44
 /* parm: 0 cyc first,1 count,2 speed,3 react | 4-6 second cycle first,count,speed | 7 sprite mode | 8 hscroll mode | 9 bars mode | 10 flash */
 static void rotate(u8 first,u8 cnt,u16 by){ u16 t[16],i; if(!cnt||cnt>16) return; by=mod16(by,cnt); for(i=0;i<cnt;i++) t[i]=cram[first+i]; for(i=0;i<cnt;i++){ u16 k=i+by; if(k>=cnt)k-=cnt; cram[first+i]=t[k]; } }
 static void vis_frame(void){
+#ifndef MARS
 	u16 i,e=0,hits=0; for(i=0;i<10;i++) e+=lvl[i]; e+=lvl[10]; e=div16(e,11); vt++;
 	if(parm[1]){ cyc+=parm[2]+((parm[3]*e)>>6); if(cyc>=64){ rotate(parm[0],parm[1],cyc>>6); cyc&=63; } }
 	if(parm[5]&&!(vt&parm[6])) rotate(parm[4],parm[5],1);
@@ -45,10 +46,26 @@ static void vis_frame(void){
 	if(parm[8]==1){ u16 a=(e>>3)+2; for(i=0;i<224;i++) hs[i*2+1]=(s16)(((s16)sint[((i>>1)+vt)&63]*(s16)a)>>7); }
 	else if(parm[8]==2){ s16 k=kick?6:0; if(k) vk=8; else if(vk) vk--; k=vk?((vt&2)?vk:-vk):0; for(i=0;i<224;i++) hs[i*2+1]=k; }
 	else if(parm[8]==3){ for(i=0;i<224;i++) hs[i*2+1]=(i&1)?(s16)(sint[((i>>2)+vt)&63]*(s16)(e+8))>>9:-((s16)(sint[((i>>2)+vt)&63]*(s16)(e+8))>>9); }
+#endif
 }
-static void vis_push(void){ dma_vram((u32)sat,V_SAT,256); if(parm[8]) dma_vram((u32)hs,V_HS,448); if(parm[1]||parm[5]) pal_push(); }
+static void vis_push(void){
+#ifndef MARS
+	 dma_vram((u32)sat,V_SAT,256); if(parm[8]) dma_vram((u32)hs,V_HS,448); if(parm[1]||parm[5]) pal_push();
+#endif
+}
 static void big_bars(u16 m){ u16 c; static u8 k; k^=1; if(m==1) draw_vu(4,k?6:6,20); else { draw_vu(4,8,6); if(m==2) for(c=0;c<0;c++); } }
-static void vis_load(u16 n){ show_scr(VISS[n].lba,VISS[n].n,1); uipal(); clr(0,0,40,28); vis_reset(); vfill(V_HS,0,512); vreg(11,parm[8]?3:0); disp(1); }
+#ifdef MARS
+static void mars_cover(void){ Item*a=&ITEMS[tr()->album]; if(a->art_lba){ mars_art(a->art_lba,a->art_n,0,0); mcmd(M_ART,0,0); } }
+#endif
+static void vis_load(u16 n){ show_scr(VISS[n].lba,VISS[n].n,1); cells_reset(1); uipal(); clr(0,0,40,28); vis_reset();
+#ifdef MARS
+	if(parm[10]) mars_cover();
+#endif
+	vfill(V_HS,0,512); 
+#ifdef MARS
+	parm[8]=0;
+#endif
+	vreg(11,parm[8]?3:0); disp(1); }
 static void vis_exit(void){ vreg(11,0); vfill(V_HS,0,512); vfill(V_SAT,0,4); }
 
 /* ---- pages ---- */
@@ -58,19 +75,19 @@ static void right_clear(void){ clr(LX[L_LSTX],LX[L_LSTY],LX[L_LSTW],LX[L_LSTH]);
 static u16 row(s16 i,s16 top){ return LX[L_LSTY]+(u16)(i-top); }
 static void now_info(void){
 	Track*t=tr(); Item*a=&ITEMS[t->album]; u16 x=LX[L_INFX],y=LX[L_INFY],w=LX[L_INFW]; static char b[24]; char*p=b; const char*q; u16 k=cur_track-a->first+1;
-	text(x,y,t->name,0,w,32); if(slen(t->name,32)>w) text(x,y+1,t->name+w,0,w,32-w); else clr(x,y+1,w,1);
-	text(x,y+3,a->name,0,w,32); text(x,y+4,t->by,0,w,12);
+	if(tall){ ltext(x,y,t->name,0,w,48); tskip=used; if(lcells(t->name,48)>used) ltext(x,y+2,t->name,0,w,48); else clr(x,y+2,w,2); tskip=0; ltext(x,y+4,a->name,0,w,48); ltext(x,y+6,t->by,0,w,12); y+=3; }
+	else { text(x,y,t->name,0,w,48); if(slen(t->name,48)>w) text(x,y+1,t->name+w,0,w,48-w); else clr(x,y+1,w,1); text(x,y+3,a->name,0,w,48); text(x,y+4,t->by,0,w,12); }
 	for(q="TRACK ";*q;)*p++=*q++; for(q=num(k,2);*q;)*p++=*q++; *p++='/'; for(q=num(a->count,2);*q;)*p++=*q++; *p=0; text(x,y+6,b,0,w,24);
-	text(x,y+8,"SOUND SET",0,w,24); text(x,y+9,t->nvar>1?VNAMES[t->var[CMD[6]&3]]:"ORIGINAL",0,w,24);
+	text(x,y+8,"SOUND SET",0,w,24); ltext(x,y+9,t->nvar>1?VNAMES[t->var[CMD[6]&3]]:"ORIGINAL",0,w,36);
 }
 static void now_time(void){ u32 f=started?mframe:0; static char b[20]; char*p=b; const char*q; for(q=tstr(f2s(f>total_f?total_f:f));*q;)*p++=*q++; *p++=' ';*p++='/';*p++=' '; for(q=tstr(f2s(total_f));*q;)*p++=*q++; *p=0; text(LX[L_TIMX],LX[L_TIMY],b,0,16,16); text(LX[L_TIMX]+14,LX[L_TIMY],!playing?"STOP":mpaused?"PAUSE":"PLAY",0,5,5); }
 static void now_page(void){ Item*a=&ITEMS[tr()->album]; clr(0,0,40,28); if(LX[L_FLAGS]&1) show_art(a->art_lba,a->art_n,LX[L_ARTX],LX[L_ARTY]); now_info(); if(LX[L_FLAGS]&2) vu_labels(LX[L_VUX],LX[L_VUY]+LX[L_VUH]); }
 /* generic list; cb gives the text. returns index or -1 */
 static s16 list(const char*title,const char*(*cb)(s16),s16 n,s16 sel,u16 art){
-	s16 top=0,i,h=LX[L_LSTH]-2; u16 x=LX[L_LSTX],w=LX[L_LSTW]; edge=0; right_clear();
+	s16 top=0,i,h=ROWS(LX[L_LSTH]-2); u16 x=LX[L_LSTX],w=LX[L_LSTW],y0=LX[L_LSTY]+2,th=TH; edge=0; mq_p=0; right_clear();
 	for(;;){ if(sel<top)top=sel; if(sel>=top+h)top=sel-h+1; text(x,LX[L_LSTY],title,2,w,32);
-		for(i=0;i<h;i++) if(top+i<n) text(x,LX[L_LSTY]+2+i,cb(top+i),top+i==sel?2:0,w,32); else clr(x,LX[L_LSTY]+2+i,w,1);
-		do{ vsync(); music_tick(); if(LX[L_FLAGS]&2) draw_vu(LX[L_VUX],LX[L_VUY],LX[L_VUH]); }while(!rep&&!edge);
+		for(i=0;i<h;i++) if(top+i<n) ltext(x,y0+i*th,cb(top+i),top+i==sel?2:0,w,48); else clr(x,y0+i*th,w,th);
+		do{ vsync(); music_tick(); if(LX[L_FLAGS]&2) draw_vu(LX[L_VUX],LX[L_VUY],LX[L_VUH]); marquee(x,y0+(sel-top)*th,cb(sel),w,48); }while(!rep&&!edge);
 		i=sel; if(rep&P_U) if(--sel<0)sel=n-1; if(rep&P_D) if(++sel>=n)sel=0; if(rep&P_L){ sel-=h; if(sel<0)sel=0; } if(rep&P_R){ sel+=h; if(sel>=n)sel=n-1; }
 		if(edge&P_A) return sel; if(edge&(P_B|P_C|P_S)) return -1;
 		if(art&&i!=sel) show_art(ITEMS[sel].art_lba,ITEMS[sel].art_n,LX[L_ARTX],LX[L_ARTY]); }
@@ -78,7 +95,7 @@ static s16 list(const char*title,const char*(*cb)(s16),s16 n,s16 sel,u16 art){
 static const char* cb_alb(s16 i){ return ITEMS[i].name; }
 static const char* cb_trk(s16 i){ return TRACKS[ITEMS[m_album].first+i].name; }
 static const char* cb_vis(s16 i){ return VISS[i].name; }
-static const char* cb_opt(s16 i){ static char b[28]; static const char*const rp[3]={"REPEAT     OFF","REPEAT     ALBUM","REPEAT     SONG"}; switch(i){ case 0: return "NOW PLAYING"; case 1: return "ALBUMS"; case 2: return "TRACKS"; case 3: return o_vis?"VISUALS    ON":"VISUALS    OFF"; case 4: return "CHOOSE VISUAL"; case 5:{ const char*s=tr()->nvar>1?VNAMES[tr()->var[CMD[6]&3]]:"ORIGINAL"; char*p=b; const char*q="SOUND "; while(*q)*p++=*q++; while(*s&&p<b+26)*p++=*s++; *p=0; return b; } case 6: return rp[o_repeat]; case 7: return o_shuffle?"SHUFFLE    ON":"SHUFFLE    OFF"; default: return o_loops==1?"LOOPS      1":o_loops==2?"LOOPS      2":"LOOPS      3"; } }
+static const char* cb_opt(s16 i){ static char b[44]; static const char*const rp[3]={"REPEAT     OFF","REPEAT     ALBUM","REPEAT     SONG"}; switch(i){ case 0: return "NOW PLAYING"; case 1: return "ALBUMS"; case 2: return "TRACKS"; case 3: return o_vis?"VISUALS    ON":"VISUALS    OFF"; case 4: return "CHOOSE VISUAL"; case 5:{ const char*s=tr()->nvar>1?VNAMES[tr()->var[CMD[6]&3]]:"ORIGINAL"; char*p=b; const char*q="SOUND "; while(*q)*p++=*q++; while(*s&&p<b+42)*p++=*s++; *p=0; return b; } case 6: return rp[o_repeat]; case 7: return o_shuffle?"SHUFFLE    ON":"SHUFFLE    OFF"; default: return o_loops==1?"LOOPS      1":o_loops==2?"LOOPS      2":"LOOPS      3"; } }
 static void set_snd(s16 d){ u16 n=tr()->nvar; s16 v; if(n<2) return; v=(CMD[6]&3)+d; if(v<0)v=n-1; if(v>=(s16)n)v=0; CMD[6]=(CMD[6]&0xFF00)|v; }
 static u16 pick_album(void){ s16 r=0; clr(0,0,40,28); show_art(ITEMS[m_album].art_lba,ITEMS[m_album].art_n,LX[L_ARTX],LX[L_ARTY]); 
 	for(;;){ if(toc->nitems>1||!playing) r=list("ALBUMS",cb_alb,toc->nitems,m_album,1); else r=0; if(r<0) return 0; m_album=r; r=list("TRACKS",cb_trk,ITEMS[m_album].count,(playing&&tr()->album==m_album)?cur_track-ITEMS[m_album].first:0,0); if(r>=0){ cur_track=ITEMS[m_album].first+r; track_start(); return 1; } if(toc->nitems==1&&playing) return 0; } }
@@ -94,9 +111,9 @@ static void music_main(void){
 	o_visno=toc->defvis&255; o_vis=toc->defvis>>8; o_loops=toc->loops?toc->loops:2;
 	base_page(); fade=0; pal_push(); pick_album();
 	for(;;){
-		if(o_vis&&toc->nvis&&playing){ u16 ot=180,b; fade_to(14); vis_load(o_visno); fade=0; pal_push(); text(2,26,tr()->name,0,32,32);
+		if(o_vis&&toc->nvis&&playing){ u16 ot=180,b; fade_to(14); vis_load(o_visno); fade=0; pal_push(); ltext(2,27-TH,tr()->name,0,36,48);
 			for(;;){ vsync(); vis_push(); r=music_tick()|transport(); vis_frame(); b=parm[9]; if(b) big_bars(b); 
-				if(r&1){ text(2,26,tr()->name,0,36,32); ot=180; } if(r&2){ text(2,26,tr()->nvar>1?VNAMES[tr()->var[CMD[6]&3]]:"ORIGINAL SOUND",0,36,32); ot=120; } if(ot&&!--ot) clr(0,26,40,1);
+				if(r&1){ ltext(2,27-TH,tr()->name,0,36,48); ot=180; } if(r&2){ ltext(2,27-TH,tr()->nvar>1?VNAMES[tr()->var[CMD[6]&3]]:"ORIGINAL SOUND",0,36,36); ot=120; } if(ot&&!--ot) clr(0,27-TH,40,TH);
 				if((edge&(P_S|P_C))||!playing) break; }
 			vis_exit(); o_vis=(edge&P_C)?1:0; if(edge&P_C){ if(++o_visno>=toc->nvis)o_visno=0; continue; }
 			fade_to(14); base_page(); fade=0; pal_push(); edge=0; }
