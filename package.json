@@ -1,7 +1,7 @@
 {
   "name": "sega-cd-toolbox",
   "productName": "Sega CD Toolbox",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Make video discs, chip-music discs and homebrew discs for the Sega CD",
   "main": "main.js",
   "author": "Emmanuel Hoachlander",

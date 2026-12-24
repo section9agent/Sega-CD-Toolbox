@@ -4,6 +4,7 @@ const zlib=require('zlib'); const S=require('./stream'); const {w16,w32}=require
 const CLK=7670454, SLOTORD=[0,8,4,12]; // register offsets for operators 1,2,3,4
 const CARR=[8,8,8,8,12,14,14,15];       // bit per register-order slot (1,3,2,4)
 const LEN={0x30:1,0x3f:1,0x4f:1,0x50:1,0x31:1};
+const MISS={0x51:'YM2413',0x54:'YM2151',0x55:'YM2203',0x56:'YM2608',0x57:'YM2608',0x58:'YM2610',0x59:'YM2610',0x5A:'YM3812',0x5B:'YM3526',0x5E:'YMF262',0x5F:'YMF262',0xA0:'AY8910',0xB0:'RF5C68',0xC1:'RF5C68',0xB1:'Sega CD samples',0xC2:'Sega CD samples',0xB3:'Game Boy',0xB4:'NES',0xC0:'Sega PCM'}; /* sound we cannot play */
 function utf16(b,o){ let s=''; while(o+1<b.length){ const c=b.readUInt16LE(o); o+=2; if(!c) break; s+=String.fromCharCode(c); } return [s,o]; }
 function parse(buf){
   let b=Buffer.from(buf); if(b[0]===0x1f&&b[1]===0x8b) b=zlib.gunzipSync(b); if(b.toString('latin1',0,4)!=='Vgm ') throw new Error('Not a VGM file');
@@ -12,9 +13,9 @@ function parse(buf){
   const pwmClk=hdr(0x70)&0x3fffffff; if(!chips.ym2612&&!chips.psg&&!pwmClk) throw new Error('This VGM is for other hardware ('+(other.join(', ')||'unknown')+'), not the Genesis sound chips');
   const gd3={}; const go=u32(0x14); if(go){ let o=0x14+go+12; const f=['title','titleJ','game','gameJ','system','systemJ','author','authorJ','date','ripper']; for(const k of f){ [gd3[k],o]=utf16(b,o); } }
   const ev=[],dac=[],trig=[],pwm=[]; /* t, side (1 left 2 right 3 both), value */ let pcyc=0; const pblk=[],pbank=[]; let pLen=0,pflat=null; const pw=(t,r,v)=>{ if(r===1) pcyc=v&0xFFF; else if(r===2) pwm.push(t,1,v&0xFFF); else if(r===3) pwm.push(t,2,v&0xFFF); else if(r===4) pwm.push(t,3,v&0xFFF); }; let p=dataOff,t=0,ptr=0,loopT=-1,seeked=true; const bank=[]; const blocks=[]; let bankLen=0; const streams={}; let flat=null; const pcmAt=i=>{ if(!flat||flat.length!==bankLen){ flat=Buffer.concat(bank); } return i<flat.length?flat[i]:0x80; };
-  const act=[]; // active stream-control playbacks
+  const missing=new Set(); const act=[]; // active stream-control playbacks
   const adv=n=>{ const end=t+n; for(const k in streams){ const s=streams[k]; if(!s.on) continue; while(s.next<end&&s.pos<s.end){ if(s.chip===17){ if(!pflat||pflat.length!==pLen) pflat=Buffer.concat(pbank); if(s.pos*2+1<pflat.length) pw(Math.max(t,s.next),(s.reg&15)||4,pflat.readUInt16LE(s.pos*2)); } else dac.push(Math.max(t,s.next),pcmAt(s.pos)); s.pos+=s.step; s.next+=44100/s.freq; if(s.pos>=s.end&&s.loop) s.pos=s.start; } if(s.pos>=s.end) s.on=false; } t=end; };
-  while(p<b.length){ if(loopOff&&p>=loopOff&&loopT<0) loopT=t; const c=b[p++];
+  while(p<b.length){ if(loopOff&&p>=loopOff&&loopT<0) loopT=t; const c=b[p++]; if(MISS[c]) missing.add(MISS[c]);
     if(c===0x66) break; else if(c===0x52||c===0x53){ const r=b[p],v=b[p+1]; p+=2; if(c===0x52&&r===0x2A){ dac.push(t,v); } else ev.push(t,c-0x52,r,v); }
     else if(c===0x50){ ev.push(t,2,0,b[p++]); } else if(c===0x61){ adv(b[p]|b[p+1]<<8); p+=2; } else if(c===0x62) adv(735); else if(c===0x63) adv(882); else if((c&0xF0)===0x70) adv((c&15)+1);
     else if((c&0xF0)===0x80){ if(seeked){ trig.push({t,id:'s'+ptr}); seeked=false; } dac.push(t,pcmAt(ptr++)); adv(c&15); }
@@ -25,7 +26,7 @@ function parse(buf){
     else if(c===0x94){ for(const k in streams) if(b[p]===255||+k===b[p]) streams[k].on=false; p++; }
     else if(c>=0x30&&c<=0x3f) p+=1; else if(c===0x4f) p+=1; else if(c>=0x40&&c<=0x4e) p+=ver>=0x160?2:1; else if(c>=0x51&&c<=0x5f) p+=2; else if(c===0x64) p+=3; else if(c===0x68) p+=11; else if(c===0xB2){ pw(t,b[p]>>4,(b[p]&15)<<8|b[p+1]); p+=2; } else if(c>=0xA0&&c<=0xBF) p+=2; else if(c>=0xC0&&c<=0xDF) p+=3; else if(c>=0xE1) p+=4; else throw new Error('Damaged VGM (unknown command 0x'+c.toString(16)+')'); }
   if(!t) throw new Error('This VGM contains no music');
-  return {ev,dac,trig,pwm,pcyc,total:t,loop:loopOff&&loopT>=0&&loopT<t-2000?loopT:-1,gd3,chips,other};
+  return {ev,dac,trig,pwm,pcyc,total:t,loop:loopOff&&loopT>=0&&loopT<t-2000?loopT:-1,gd3,chips,other,missing:[...missing]};
 }
 /* ---- DAC timeline -> float at our PCM rate ---- */
 function renderDac(dac,total,r,gain=1){ const rate=S.rate(r),n=Math.ceil(total/44100*rate)+r.S*2,o=new Float32Array(n); if(!dac.length) return o; let v=0x80; const k=rate/44100; let pos=0; let acc=0;
@@ -90,4 +91,6 @@ function buildStream(variants,{drumGain=0.8,onProgress,mars,pal,pwmGain=0.9}={})
   const spf=Math.max(2,Math.ceil(max/2048)),fb=spf*2048; const data=new Uint8Array(2048+n*fb); const loop=V[0].loopF>=0?V[0].loopF:0xFFFFFFFF; data.set(S.header({type:2,spf,nframes:n,loop,r,nvar:V.length})); const est=V.map(()=>({}));
   for(let f=0;f<n;f++){ const b=data.subarray(2048+f*fb,2048+(f+1)*fb); w16(b,0,0x4D46); w32(b,4,f); let o=64; if(A){ w16(b,2,o); A.packet(b,o,{ch:2,pal,f:(c,i)=>snd[c][f*A.N+i]||0,st:ast}); o+=ab; for(let q=0;q<4;q++){ let pk=0; for(let i=q*A.N/4;i<(q+1)*A.N/4;i+=3) pk=Math.max(pk,Math.abs(snd[0][f*A.N+i]||0),Math.abs(snd[1][f*A.N+i]||0)); const lv=Math.min(127,Math.round(pk*150)); V.forEach(v=>{ const m=v.fr[Math.min(f,v.n-1)].meta; if(lv>m[q*24+10]) m[q*24+10]=lv; if(lv>30) m[q*24+22]=36; }); } } V.forEach((v,k)=>{ const q=v.fr[Math.min(f,v.n-1)],h=8+k*12; w16(b,h,o); S.pcm(v.pcm,f*r.S,r.S,b,o,est[k]); o+=r.S; w16(b,h+10,o); b.set(q.meta,o); o+=96; w16(b,h+2,o); w16(b,h+4,q.ev.length); b.set(q.ev,o); o+=al(q.ev.length); if(q.snap){ w16(b,h+6,o); w16(b,h+8,q.snap.length); b.set(q.snap,o); o+=al(q.snap.length); } }); }
   return {data,nframes:n,loop,spf,nvar:V.length,seconds:n/S.fps(r)}; }
-module.exports={parse,extractBank,swap,buildStream,mapPatches,features};
+/* voices and drums the user switched off in a sound set */
+const voiceId=p=>p.op.join('.')+':'+p.b0,drumId=d=>d.len.toFixed(4)+':'+d.z.toFixed(4); const trim=(b,off)=>off?.length?{...b,patches:b.patches.filter(p=>!off.includes(voiceId(p))),drums:b.drums.filter(d=>!off.includes(drumId(d)))}:b;
+module.exports={trim,voiceId,drumId,parse,extractBank,swap,buildStream,mapPatches,features};

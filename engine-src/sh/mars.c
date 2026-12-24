@@ -86,7 +86,7 @@ void master(void){ u32 lastv=0; { extern u32 __bss[],__end[]; u32*b=__bss; while
 	for(;;){ u16 c=0,a=0,b=0;
 		if(rst){ rst=0; ready=0; show_first=0; }
 		if(ready&&show_req){ u8 f=show_first; show_req=0; show_first=0; flip(); ready=0; if((DISPMODE&3)!=2){ wait_flip(); show_mode(2); } (void)f; continue; }
-		set_sr(0xF0); if(qh!=qt){ c=q[qh&15].cmd; a=q[qh&15].a; b=q[qh&15].b; if(c==M_PKT&&ready) c=0; else qh++; } set_sr(0x20);
+		if(qh!=qt){ set_sr(0xF0); if(qh!=qt){ c=q[qh&15].cmd; a=q[qh&15].a; b=q[qh&15].b; if(c==M_PKT&&ready) c=0; else qh++; } set_sr(0x20); } /* interrupts stay open while idle: some emulators only look for them now and then */
 		if(c){ switch(c){
 			case M_PKT: { const u8*pk=PKT(a&1); const u16*h; purge(); h=(const u16*)pk; if(SH->cyc!=h[0]){ SH->cyc=h[0]; SH->cycadj=0; PWMCYC=h[0]; } SH->frame_r0=h[1];
 				if(vw!=(h[3]>>8)*8||vh!=(h[3]&255)*8||mode!=2){ video_mode((h[3]>>8)*8,(h[3]&255)*8); mode=2; }

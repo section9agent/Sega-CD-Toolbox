@@ -7,7 +7,7 @@ static void mcmd(u16 c,u16 a,u16 b){ u16 v,n; if(!++mseq) mseq=1; v=((u16)mseq<<
 static void msync_(void){ while(MR(0x2E)!=mq); }
 /* what: 0/1 packet buffers, 2 picture, 3 texture, 4 cover art, 6 picture + 64 KB, 7 palette and parameters */
 static void mdata(u16 what,u32 off,const void*src,u16 words){ const u16*s=src; volatile u16*f=(volatile u16*)0xA15112UL; u16 g; words=(words+3)&~3; if(!words) return; mcmd(M_DATA,(what<<12)|(u16)(off>>4),words); MR(0x10)=words; R8(0xA15107)=4; g=(words>>2)-1;
-	__asm__ volatile("1: move.w (%0)+,(%1)\n\tmove.w (%0)+,(%1)\n\tmove.w (%0)+,(%1)\n\tmove.w (%0)+,(%1)\n2: tst.b 0xA15107\n\tbmi.s 2b\n\tdbra %2,1b":"+a"(s),"+a"(f),"+d"(g)::"memory","cc");
+	__asm__ volatile("1: .rept 4\n2: tst.b (%3)\n\tbmi.s 2b\n\tmove.w (%0)+,(%1)\n\t.endr\n\tdbra %2,1b":"+a"(s),"+a"(f),"+d"(g):"a"(0xA15107UL):"memory","cc");
 	{ u16 n=0; while((R8(0xA15107)&4)&&++n<60000); } }
 static u8 mabuf, msnd;
 static void mars_audio(u16 words){ mabuf^=1; mdata(mabuf,0,(const void*)(BANK+0x2000),words); mcmd(M_AUDIO,mabuf,0); msnd=1; }

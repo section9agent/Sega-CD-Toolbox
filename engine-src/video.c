@@ -25,7 +25,7 @@ static void field(void){ u16 t=vticks; while(vticks==t) pump(); pad(); if(osd_t 
 #define UP_CLR (up_pending=0)
 /* one TV field: waits for the letterbox/vblank window (line 192 -> 30), moves tile data there, flips when the audio clock says so */
 static void field(void){
-	u16 t; while(!(VC&8)&&lines_v()<192);
+	u16 l; while(lines_v()<192); /* line counter only: the VDP's vblank flag also reads 1 whenever the display is off */
 	disp(0);
 	if(up_pending==2 && (s16)((u16)(up_frame<<2)-STAT[2])<=0){ u16 i; cur_frame=cs->start+up_frame; vreg(4,DEL->parity?V_B1>>13:V_B0>>13); for(i=0;i<48;i++) cram[i]=vpal[i]; VCL=0xC0000000UL; for(i=0;i<48;i++) VD=vpal[i]; UP_CLR; ack(); }
 	if(!up_pending && fresh()){
@@ -36,7 +36,7 @@ static void field(void){
 		if(n>5120)n=5120; dma_vram(BANK+0x800+((u32)off<<1),d+(off<<1),n); up_part++; if(off+n>=total) up_pending=2;
 	}
 	pad();
-	t=vticks; while(!(VC&8) && lines_v()>=192 && vticks==t); while(VC&8); while(lines_v()<30); disp(1);
+	do l=lines_v(); while(l<30||l>=192); disp(1);
 	if(osd_t && !--osd_t) clr(0,18,32,4);
 }
 #endif

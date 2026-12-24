@@ -32,6 +32,19 @@ The player reads the console's BIOS version. On a Model 1 (tray), which has no e
 ## Music discs
 Plays VGM and VGZ files made for the Genesis sound chips (YM2612 + SN76489). The FM and PSG parts play on the real chips. The drum channel plays through the Sega CD's own sample chip, which leaves the CPU free for visuals.
 
+**Albums from folders**: drop a folder of VGM or VGZ songs on the window. It becomes an album with the folder's name, a picture in the folder becomes the cover, 32X songs are detected, and a sound set is made from the same songs. Folders inside folders become separate albums. Drop a picture on an album to change its cover.
+
+**What music works** (on real hardware):
+
+| Songs from | Plays? |
+|---|---|
+| Genesis / Mega Drive | Yes |
+| 32X | Yes, on a + 32X disc |
+| Master System, Game Gear, SG-1000 | Yes (Game Gear stereo becomes mono) |
+| Master System FM add-on songs | Partly, the YM2413 parts are silent |
+| Sega CD games | Partly, the sample chip parts are silent |
+| Neo Geo, arcade, PC-88/98, NES, SNES, others | No, these are skipped |
+
 **Sound sets**: choose a few VGM files from another game and the app collects its instruments and drums. Each note in a song is then given the closest-behaving instrument from that game. Up and Down on the controller switch between sets while the song plays.
 
 ## 32X discs
