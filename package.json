@@ -27,6 +27,7 @@
   },
   "build": {
     "appId": "com.section9agent.segacdtoolbox",
+    "afterPack": "build/sign-mac.js",
     "artifactName": "Sega-CD-Toolbox-${version}-${os}-${arch}.${ext}",
     "files": [
       "main.js",
