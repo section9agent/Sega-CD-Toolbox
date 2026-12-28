@@ -16,7 +16,8 @@ jobs:
           - { name: Windows, os: windows-latest, args: --win }
           - { name: Linux, os: ubuntu-latest, args: --linux }
           - { name: Mac-Intel, os: macos-15-intel, args: --mac --x64 }
-          - { name: Mac-Apple-Silicon, os: macos-15, args: --mac --arm64 }
+          # Built on Intel too: GitHub often has no free Apple Silicon machines, and the job is then cancelled
+          - { name: Mac-Apple-Silicon, os: macos-15-intel, args: --mac --arm64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -33,11 +34,23 @@ jobs:
         run: chmod +x bin/*/asm68k
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Video converter for Apple Silicon
+        if: matrix.name == 'Mac-Apple-Silicon'
+        run: |
+          rm -f node_modules/ffmpeg-static/ffmpeg
+          (cd node_modules/ffmpeg-static && npm_config_arch=arm64 node install.js)
+          file node_modules/ffmpeg-static/ffmpeg | grep arm64
       - run: npx electron-builder ${{ matrix.args }} --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Check the signature on the Apple Silicon app
+        if: matrix.name == 'Mac-Apple-Silicon'
+        run: |
+          APP="$(ls -d dist/mac*/*.app)"
+          file "$APP/Contents/MacOS/Sega CD Toolbox" "$APP"/Contents/Resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg "$APP"/Contents/Resources/app.asar.unpacked/bin/*/asm68k
+          codesign --verify --deep --strict --verbose=1 "$APP"
       - name: Open the finished Mac app
-        if: runner.os == 'macOS'
+        if: matrix.name == 'Mac-Intel'
         run: |
           APP="$(ls -d dist/mac*/*.app)"
           file "$APP"/Contents/Resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg "$APP"/Contents/Resources/app.asar.unpacked/bin/*/asm68k
@@ -63,6 +76,26 @@ jobs:
             dist/latest.yml
             dist/latest-linux.yml
           if-no-files-found: error
+  try-apple-silicon:
+    name: Open it on Apple Silicon (extra check)
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: app-Mac-Apple-Silicon, path: dist }
+      - run: |
+          hdiutil attach dist/*.dmg -mountpoint /tmp/disc -nobrowse -quiet
+          cp -R /tmp/disc/*.app /tmp/
+          "/tmp/Sega CD Toolbox.app/Contents/MacOS/Sega CD Toolbox" --remote-debugging-port=9222 > app.log 2>&1 &
+          PID=$!
+          for i in $(seq 30); do sleep 2; if curl -s localhost:9222/json | grep '"title": "[^"]' > page.txt; then break; fi; done
+          cat app.log page.txt
+          kill -0 $PID
+          grep -qi "sega cd" page.txt
+          "/tmp/Sega CD Toolbox.app/Contents/Resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg" -version | head -1
+          kill $PID
   release:
     name: Draft release
     needs: build
