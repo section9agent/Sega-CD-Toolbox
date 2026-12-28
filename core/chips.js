@@ -1,0 +1,19 @@
+'use strict';
+/* Sound chips whose part is worked out while the disc is made, then streamed to the console's own sample chip (or the 32X). */
+const fs=require('fs'),path=require('path');
+/* anything at rate a -> rate b by averaging, starting `delay` seconds later */
+function fit(src,a,b,n,delay){ const o=new Float32Array(n),k=a/b,d=delay*b; for(let i=0;i<n;i++){ let s=(i-d)*k,e=s+k; if(e<=0) continue; if(s<0) s=0; let x=Math.floor(s),v=0; if(x>=src.length) break; while(x<e&&x<src.length){ v+=src[x]*(Math.min(e,x+1)-Math.max(s,x)); x++; } o[i]=v/k; } return o; }
+/* RF5C164, the Sega CD's 8-channel sample chip. ev: [44.1k time, address, value] or [time,-1,offset,bytes] */
+function rf5c164(ev,total,clk){ const R=clk/384,n=Math.ceil(total/44100*R),L=new Float32Array(n),Rr=new Float32Array(n),ram=new Uint8Array(65536); const ch=Array.from({length:8},()=>({v:0,p:0,f:0,ls:0,st:0,a:0,on:false})); let bank=0,cur=0,go=false,pos=0;
+  const run=end=>{ end=Math.min(n,end); if(go) for(const c of ch){ if(!c.on||!c.f&&!c.v) continue; const l=c.v*(c.p&15),r=c.v*(c.p>>4); let a=c.a; for(let i=pos;i<end;i++){ let s=ram[a>>>11]; if(s===255){ a=c.ls<<11; s=ram[c.ls]; if(s===255) continue; } a=(a+c.f)&0x7ffffff; const m=s&128?s&127:-s; L[i]+=m*l; Rr[i]+=m*r; } c.a=a; } pos=Math.max(pos,end); };
+  for(const e of ev){ run(Math.round(e[0]/44100*R)); if(e[1]===-1){ const o=(bank<<12)+e[2]; for(let i=0;i<e[3].length&&o+i<65536;i++) ram[o+i]=e[3][i]; continue; } const c=ch[cur],v=e[2]; switch(e[1]){ case 0: c.v=v; break; case 1: c.p=v; break; case 2: c.f=c.f&0xff00|v; break; case 3: c.f=c.f&255|v<<8; break; case 4: c.ls=c.ls&0xff00|v; break; case 5: c.ls=c.ls&255|v<<8; break; case 6: c.st=v; if(!go||!c.on) c.a=v<<19; break;
+      case 7: go=!!(v&128); if(v&64) cur=v&7; else bank=v&15; break; case 8: ch.forEach((q,i)=>{ const on=!(v>>i&1); if(on&&!q.on) q.a=q.st<<19; q.on=on; }); break; } }
+  run(n); const g=1/(127*255*15); for(let i=0;i<n;i++){ L[i]*=g; Rr[i]*=g; } return [L,Rr,R]; }
+/* YM2413 */
+let mod; function ym2413(ev,total,clk){ mod??=new WebAssembly.Module(fs.readFileSync(path.join(__dirname,'opll.wasm'))); const imp={}; for(const i of WebAssembly.Module.imports(mod)) (imp[i.module]??={})[i.name]=()=>0; const x=new WebAssembly.Instance(mod,imp).exports; x._initialize?.(); x.start(clk); const R=clk/72,n=Math.ceil(total/44100*R),o=new Float32Array(n); let pos=0; const run=end=>{ end=Math.min(n,end); while(pos<end){ const k=Math.min(4096,end-pos),p=x.run(k); o.set(new Float32Array(x.memory.buffer,p,k),pos); pos+=k; } };
+  for(let i=0;i<ev.length;i+=3){ run(Math.round(ev[i]/44100*R)); x.reg(ev[i+1],ev[i+2]); } run(n); let dc=0; for(let i=0;i<n;i++){ dc+=(o[i]-dc)*.0002; o[i]=(o[i]-dc)*OPLL_GAIN; } return [o,o,R]; }
+const OPLL_GAIN=1/4300 /* one voice peaks as loud as one square-wave voice */;
+/* -> [left,right] at the wanted rate, or null when the song has no such parts */
+function extras(song,rate,n,delay,room=1){ const p=[]; extras.db=0; if(song.neo) p.push(...(song.chipN??=require('./neo').parts(song.neo,song.total))); if(song.rf.length) p.push(song.chipR??=rf5c164(song.rf,song.total,song.rfClk)); if(song.opll.length) p.push(song.chipO??=ym2413(song.opll,song.total,song.opllClk)); if(!p.length) return null; const mix=s=>{ const o=new Float32Array(n); for(const q of p){ const f=fit(q[s],q[2],rate,n,delay); for(let i=0;i<n;i++) o[i]+=f[i]; } return o; };
+  const L=mix(0),out=song.rf.length||song.neo?[L,mix(1)]:[L]; let pk=0; for(const o of out) for(const v of o) if(Math.abs(v)>pk) pk=Math.abs(v); /* the chip can only get so loud: turn a hot mix down as a whole */ if(song.neo){ if(pk>room){ extras.db=Math.min(9,20*Math.log10(pk/room)); const g=10**(-extras.db/20); for(const o of out) for(let i=0;i<n;i++) o[i]*=g; } } else if(pk>1){ const g=Math.max(.55,1/pk); for(const o of out) for(let i=0;i<n;i++) o[i]*=g; } return out; }
+module.exports={extras,rf5c164,ym2413,fit};

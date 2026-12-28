@@ -1,5 +1,5 @@
 'use strict';
-// 32X looks: 50 animated menu themes and 24 music visuals, drawn live by the 32X (engine-src/sh/fx.c). `render` draws the same thing in the app.
+// 32X looks: 74 animated menu themes and 48 music visuals, drawn live by the 32X (engine-src/sh/fx.c). `render` draws the same thing in the app.
 const {c15}=require('./screens32'),{file}=require('./screens32'),T=require('./themes'); const {mix,hx,G}=T;
 const hash=(x,y,s=0)=>{let n=Math.imul(x|0,374761393)+Math.imul(y|0,668265263)+Math.imul(s|0,982451653);n=Math.imul(n^n>>>13,1274126177);return ((n^n>>>16)>>>0)/4294967296;}; const sm=t=>t*t*(3-2*t);
 /* noise that wraps every 128 dots */
@@ -11,18 +11,28 @@ const P={ vapor:['#1a0533','#c02a9d','#ff71ce','#fff2a8','|','#120436','#4a1a8c'
 const lerp=(st,n)=>Array.from({length:n},(_,i)=>{ const f=i/(n-1)*(st.length-1),k=Math.min(st.length-2,Math.floor(f)); return mix(hx(st[k]),hx(st[k+1]),f-k); });
 function ramps(id){ const s=P[id],c=s.indexOf('|'),A=lerp(s.slice(0,c),64),B=lerp(s.slice(c+1),48),pal=new Uint16Array(256); const q=v=>c15(...v.map(x=>Math.min(255,Math.round(x)))); A.forEach((v,i)=>pal[16+i]=q(v)); B.forEach((v,i)=>pal[80+i]=q(v)); for(let i=0;i<16;i++) pal[128+i]=q(A[i*4].map(x=>x*.3)); for(let i=0;i<12;i++) pal[144+i]=q(B[i*4].map(x=>x*.34)); return pal; }
 const R=(name,fx,pal,tex,p=[],speed=1)=>({name,fx,pal,tex,p,speed});
-const FX={image:0,roto:1,tunnel:2,plasma:3,grid:4,land:5,solid:6,stars:7,blobs:8,bars:9,ripple:10,twist:11};
+const FX={image:0,roto:1,tunnel:2,plasma:3,grid:4,land:5,solid:6,stars:7,blobs:8,bars:9,ripple:10,twist:11,city:12,chrome:13,kaleido:14,ring:15,planet:16,fire:17,rain:18,cube:19,ocean:20,ridges:21};
 const LOOKS=[ R('Neon Sunset',4,'synth'),R('Vapor Coast',4,'vapor',0,[0,1]),R('Blue Speedway',4,'sega',0,[0,0,1]),R('Ember Horizon',4,'lava',0,[0,0,0,90]),R('Arctic Grid',4,'ice',0,[0,0,0,40]),
  R('Hyper Tunnel',2,'cyber','circuit'),R('Brick Shaft',2,'rust','bricks'),R('Gold Vault',2,'gold','plates'),R('Candy Tube',2,'candy','stripes'),R('Marble Well',2,'ice','marble'),R('Hive Run',2,'acid','hex'),
  R('Liquid Chrome',3,'mono',0,[1]),R('Lava Lamp',3,'fire',0,[0]),R('Deep Lagoon',3,'ocean',0,[1]),R('Acid Wash',3,'acid',0,[2]),R('Violet Silk',3,'night',0,[1]),R('Sherbet',3,'candy',0,[0]),
  R('Canyon Flight',5,'rust','hills'),R('Green Valley',5,'forest','hills'),R('Moon Survey',5,'mono','hills'),R('Magma Fields',5,'lava','hills'),R('Neon Peaks',5,'cyber','hills'),R('Ice Shelf',5,'ice','hills'),
- R('Steel Cube',6,'sega',0,[0]),R('Ruby Gem',6,'fire',0,[1]),R('Interceptor',6,'cyber',0,[2]),R('Emerald Core',6,'mint',0,[1]),R('Gold Block',6,'gold',0,[0]),R('Shape Parade',6,'vapor',0,[3]),
+ R('Steel Cube',19,'sega','plates'),R('Ruby Gem',6,'fire',0,[1]),R('Interceptor',6,'cyber',0,[2]),R('Emerald Core',6,'mint',0,[1]),R('Gold Block',19,'gold','plates'),R('Shape Parade',6,'vapor',0,[3]),
  R('Warp Drive',7,'night',0,[1]),R('Star Drift',7,'sega',0,[0]),R('Red Shift',7,'fire',0,[1]),R('Milky Way',7,'mono',0,[0]),
  R('Slime Lab',8,'acid'),R('Plasma Orbs',8,'vapor'),R('Mercury Drops',8,'mono'),R('Coral Reef',8,'ocean'),R('Molten Core',8,'lava'),
  R('Spinning Plates',1,'sega','plates',[0,0]),R('Zoom Checker',1,'synth','checker',[0,0,1]),R('Circuit Dive',1,'mint','circuit',[0,1,1]),R('Polka Spin',1,'candy','dots',[0,0,1]),R('Honeycomb',1,'gold','hex',[0,0]),
  R('Pool Tiles',10,'ocean','checker'),R('Heat Haze',10,'lava','bricks'),R('Cloud Mirror',10,'night','clouds'),R('Silk Waves',10,'mint','waves'),
- R('Ribbon Twist',11,'synth'),R('Copper Coil',11,'gold'),R('Ice Spiral',11,'ice') ];
-const VIS32=[ R('Cover Spin',1,'sega',0,[1,0,1]),R('Cover Water',10,'ocean',0,[1]),R('Beat Tunnel',2,'cyber','circuit'),R('Marble Tube',2,'vapor','marble'),R('Light Bars',9,'synth'),R('Ice Bars',9,'ice'),R('Fire Bars',9,'fire'),R('Plasma Wash',3,'vapor',0,[1]),R('Acid Bath',3,'acid',0,[2]),R('Grid Runner',4,'synth',0,[0,0,1]),R('Night Grid',4,'cyber',0,[0,1,1]),R('Land Speeder',5,'rust','hills'),R('Neon Range',5,'cyber','hills'),R('Beat Cube',6,'sega',0,[0]),R('Big Gem',6,'candy',0,[1]),R('Star Ship',6,'cyber',0,[2]),R('Four Shapes',6,'vapor',0,[3]),R('Warp Speed',7,'night',0,[1]),R('Drift',7,'mono',0,[0]),R('Blob Party',8,'acid'),R('Lava Blobs',8,'lava'),R('Zoom Plates',1,'rust','plates',[0,1,1]),R('Twister',11,'synth'),R('Copper Twist',11,'gold') ];
-const screen=(t,{boxes=[],parm=[]}={})=>file({fx:t.fx,speed:t.speed,p:t.p,pal:ramps(t.pal),tex:t.tex?texture(t.tex):null,boxes,parm});
+ R('Ribbon Twist',11,'synth'),R('Copper Coil',11,'gold'),R('Ice Spiral',11,'ice'),
+ /* scenes added with the full-resolution engine; keep the order above, saved projects count on it */
+ R('Neon City',12,'cyber'),R('Sunset District',12,'synth'),R('Midnight Towers',12,'sega'),R('Vapor Downtown',12,'vapor'),
+ R('Ocean Sunset',20,'synth','waves'),R('Vapor Beach',20,'vapor','waves'),R('Moonlit Sea',20,'night','waves'),R('Golden Bay',20,'gold','waves'),
+ R('Blue Planet',16,'ocean','clouds'),R('Red Planet',16,'rust','hills'),R('Machine World',16,'sega','plates'),R('Violet Giant',16,'candy','stripes'),
+ R('Chrome Ring',13,'sega'),R('Gold Ribbon',13,'gold',0,[4]),R('Liquid Sphere',13,'mono',0,[5]),R('Neon Halo',13,'vapor'),
+ R('Code Rain',18,'acid'),R('Blue Code',18,'cyber'),R('Bonfire',17,'lava'),R('Ghost Fire',17,'cyber'),
+ R('Marble Mandala',14,'vapor','marble'),R('Circuit Bloom',14,'mint','circuit',[0,0,1]),R('Reactor Core',15,'cyber'),R('Crate World',19,'rust','plates') ];
+const VIS32=[ R('Cover Spin',1,'sega',0,[1,0,1]),R('Cover Water',10,'ocean',0,[1]),R('Beat Tunnel',2,'cyber','circuit'),R('Marble Tube',2,'vapor','marble'),R('Light Bars',9,'synth'),R('Ice Bars',9,'ice'),R('Fire Bars',9,'fire'),R('Plasma Wash',3,'vapor',0,[1]),R('Acid Bath',3,'acid',0,[2]),R('Grid Runner',4,'synth',0,[0,0,1]),R('Night Grid',4,'cyber',0,[0,1,1]),R('Land Speeder',5,'rust','hills'),R('Neon Range',5,'cyber','hills'),R('Beat Cube',19,'sega','plates'),R('Big Gem',6,'candy',0,[1]),R('Star Ship',6,'cyber',0,[2]),R('Four Shapes',6,'vapor',0,[3]),R('Warp Speed',7,'night',0,[1]),R('Drift',7,'mono',0,[0]),R('Blob Party',8,'acid'),R('Lava Blobs',8,'lava'),R('Zoom Plates',1,'rust','plates',[0,1,1]),R('Twister',11,'synth'),R('Copper Twist',11,'gold'),
+ R('Cover Cube',19,'sega',0,[0,1]),R('Cover Planet',16,'sega',0,[1]),R('Cover Mirrors',14,'sega',0,[1]),R('Night City',12,'cyber'),R('City Of Embers',12,'synth'),R('Blue Boulevard',12,'sega'),R('Sound Ring',15,'cyber'),R('Solar Ring',15,'lava'),R('Violet Ring',15,'vapor'),R('Sound Ridges',21,'vapor'),R('Ice Ridges',21,'ice'),R('Acid Ridges',21,'acid'),R('Chrome Donut',13,'sega'),R('Gold Loop',13,'gold',0,[4,1]),R('Mercury Ball',13,'mono',0,[5,1]),R('Inferno',17,'lava'),R('Blue Flame',17,'cyber'),R('Data Rain',18,'acid'),R('Pink Rain',18,'vapor'),R('Synth Ocean',20,'synth','waves'),R('Silver Sea',20,'mono','waves'),R('Kaleidoscope',14,'candy','marble'),R('Hex Bloom',14,'acid','hex',[0,0,1]),R('Gas Giant',16,'rust','marble') ];
+/* scenes whose first number says `use the cover` */
+const usesCover=t=>[1,10,14,16].includes(t.fx)&&!!t.p[0]||t.fx===19&&!!t.p[1];
+const screen=(t,{boxes=[],parm=[],ui,logo}={})=>file({fx:t.fx,speed:t.speed,p:t.p,pal:ramps(t.pal),tex:t.tex?texture(t.tex):null,boxes,parm,logo,ui:ui||uiFor(t)});
 const uiFor=t=>{ const s=P[t.pal],c=s.indexOf('|'); return {text:'#ffffff',text2:s[2],shadow:'#000000',panel:s[c+1]==='#020202'?'#101010':T.mix(hx(s[c+2]),[0,0,0],.55).reduce((a,v)=>a+Math.round(v).toString(16).padStart(2,'0'),'#'),select:s[1],selectText:'#ffffff',vuLow:s[2],vuMid:s[c-1],vuHigh:'#ff4040',bright:'#ffffff'}; };
-module.exports={LOOKS,VIS32,P,FX,ramps,texture,screen,uiFor};
+module.exports={usesCover,LOOKS,VIS32,P,FX,ramps,texture,screen,uiFor};

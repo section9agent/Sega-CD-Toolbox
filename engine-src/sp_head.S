@@ -24,7 +24,22 @@ sp_init:
 sp_main:
 	jmp submain
 sp_int2:
+#ifdef CART
+	move.l %d0,-(%sp)		/* count what the game's side counted: some machines raise this interrupt for other reasons as well */
+	move.b 0xFF800E,%d0
+	or.b lastf,%d0
+	bne.s 1f
+	addq.w #1,ticks			/* the game is not running yet */
+	bra.s 2f
+1:	move.b 0xFF800E,%d0
+	sub.b lastf,%d0
+	add.b %d0,lastf
+	andi.w #0xFF,%d0
+	add.w %d0,ticks
+2:	move.l (%sp)+,%d0
+#else
 	addq.w #1,ticks
+#endif
 sp_user:
 	rts
 
@@ -228,3 +243,7 @@ memset:	movea.l 4(%sp),%a0
 	move.l 4(%sp),%d0
 	movea.l %d0,%a0
 	rts
+#ifdef CART
+	.align 2
+lastf:	.word 0
+#endif

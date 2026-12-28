@@ -123,6 +123,21 @@ static void MegaCDBIOSCall(ClownMDEmu* const clownmdemu, const void* const user_
 			break;
 		}
 
+		case 0x14:
+			/* MSCPLAYT: a0 points at a BCD time code, mm:ss:ff:00. Passed on as track 0x1000000 + sector. */
+		{
+			const cc_u32f time_code = MCDM68kReadLongword(user_data, clownmdemu->mega_cd.m68k.address_registers[0] + 0, target_cycle);
+			#define BCD(x) ((((x) >> 4) & 0xF) * 10 + ((x) & 0xF))
+			const cc_u32f sector = (BCD(time_code >> 24) * 60 + BCD(time_code >> 16)) * 75 + BCD(time_code >> 8) - 150;
+			#undef BCD
+
+			CDDA_SetPlaying(&clownmdemu->mega_cd.cdda, cc_true);
+			CDDA_SetPaused(&clownmdemu->mega_cd.cdda, cc_false);
+
+			frontend_callbacks->cd_track_seeked((void*)frontend_callbacks->user_data, 0x1000000 + sector, CLOWNMDEMU_CDDA_PLAY_ALL);
+			break;
+		}
+
 		case 0x17:
 		{
 			/* ROMREAD */

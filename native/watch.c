@@ -1,0 +1,35 @@
+/* Runs a cartridge and records which instructions make, carry and use cartridge addresses (watch.h).
+   Also runs a finished disc without a window and tells whether the game ever leaves its own code. Built on ClownMDEmu-core (AGPLv3). */
+#include <math.h>
+#include "clownmdemu.h"
+#define EXPORT __attribute__((visibility("default")))
+int z80_reading; ClownMDEmu emu;
+#include "watch.h"
+__attribute__((import_module("env"),import_name("js_read"))) void js_read(unsigned lba,unsigned char*dst);
+static ClownMDEmu_InitialConfiguration cfg; static ClownMDEmu_Callbacks cb; static unsigned pal[256],fb[320*240]; static int fw=320; static unsigned pad,pad2,sect; static short mix[1024*2]; static int want_sound; static int tracks[256],ntracks;
+static void colour(void*u,cc_u16f i,cc_u16f c){ unsigned r=(c&15)*17,g=((c>>4)&15)*17,b=((c>>8)&15)*17; pal[i&255]=r|g<<8|b<<16|0xff000000u; }
+static void line(void*u,cc_u16f y,const cc_u8l*p,cc_u16f l,cc_u16f r,cc_u16f w,cc_u16f h){ unsigned x; if(y>=240||w>320) return; fw=w; for(x=0;x<w;x++) fb[y*320+x]=x>=l&&x<r?pal[p[x]]:0xff000000u; }
+static cc_bool input(void*u,cc_u8f pl,ClownMDEmu_Button b){ return pl==0?(pad>>b)&1:pl==1?(pad2>>b)&1:0; }
+#define GEN(n,ch) static short n##b[16384]; static size_t n##n; static void n(void*u,ClownMDEmu*e,size_t k,void(*g)(ClownMDEmu*,cc_s16l*,size_t)){ if((n##n+k)*ch>16384) k=16384/ch-n##n; if(!k) return; memset(n##b+n##n*ch,0,k*ch*2); g(e,n##b+n##n*ch,k); n##n+=k; }
+GEN(fm,2) GEN(psg,1) GEN(pcm,2) static void cdda(void*u,ClownMDEmu*e,size_t k,void(*g)(ClownMDEmu*,cc_s16l*,size_t)){ static short t[4096*2]; if(k>4096) k=4096; g(e,t,k); }
+static void add(short*b,size_t n,int ch,int div){ int i,c; if(n) for(i=0;i<735;i++) for(c=0;c<2;c++){ size_t a=i*n/735,e=(i+1)*n/735,q; long v=0; if(e<=a) e=a+1; for(q=a;q<e;q++) v+=b[q*ch+(ch>1?c:0)]; v=mix[i*2+c]+v/(long)(e-a)/div; mix[i*2+c]=v>32767?32767:v<-32768?-32768:v; } }
+static void seeked(void*u,cc_u32f s){ sect=s; } static void secread(void*u,cc_u16l*b){ unsigned char t[2048]; int i; js_read(sect++,t); for(i=0;i<1024;i++) b[i]=t[i*2]<<8|t[i*2+1]; }
+static cc_bool trkseek(void*u,cc_u16f t,ClownMDEmu_CDDAMode m){ if(ntracks<256) tracks[ntracks++]=t; return cc_false; } static size_t aud(void*u,cc_s16l*b,size_t n){ return 0; }
+static cc_bool no1(void*u,const char*f){return cc_false;} static cc_s16f no2(void*u){return -1;} static void no3(void*u,cc_u8f b){} static void no4(void*u){} static cc_bool no5(void*u,const char*f,size_t*s){return cc_false;}
+void msuwrite(unsigned a,unsigned v){ static unsigned c; if(!tracing) return; if(a==0xA12010) c=v; else if(a==0xA1201E&&nmd<4096){ md_log[nmd][0]=cur_pc; md_log[nmd++][1]=c; } }
+void mdwrite(unsigned a,unsigned v){ if(!tracing) return; if(a==0x3F7FA) overlay=v==0xCD54; else if(a==0x3F7FE&&overlay&&nmd<4096){ md_log[nmd][0]=cur_pc; md_log[nmd++][1]=v; } }
+void wram_dma(unsigned a,unsigned pc,unsigned d){}
+static unsigned char*rom; static cc_u16l*w; static char*json; static size_t json_n;
+EXPORT unsigned char*w_rom(unsigned n){ rom_n=n; rom=calloc(1,n+4); return rom; }
+/* cd=0: watch the cartridge; cd=1: run a disc (sectors come from js_read) */
+EXPORT void w_start(int cd,int pal_tv,int japan,int sound){ unsigned i; memset(&cfg,0,sizeof cfg); cfg.general.region=japan?CLOWNMDEMU_REGION_DOMESTIC:CLOWNMDEMU_REGION_OVERSEAS; cfg.general.tv_standard=pal_tv?CLOWNMDEMU_TV_STANDARD_PAL:CLOWNMDEMU_TV_STANDARD_NTSC; cfg.general.cd_add_on_enabled=cd?cc_true:cc_false; want_sound=sound;
+  cb.colour_updated=colour; cb.scanline_rendered=line; cb.input_requested=input; cb.fm_audio_to_be_generated=fm; cb.psg_audio_to_be_generated=psg; cb.pcm_audio_to_be_generated=pcm; cb.cdda_audio_to_be_generated=cdda; cb.cd_seeked=seeked; cb.cd_sector_read=secread; cb.cd_track_seeked=trkseek; cb.cd_audio_read=(void*)aud; cb.save_file_opened_for_reading=no1; cb.save_file_read=no2; cb.save_file_opened_for_writing=no1; cb.save_file_written=no3; cb.save_file_closed=no4; cb.save_file_removed=no1; cb.save_file_size_obtained=no5;
+  if(!cd){ cart=rom; ex=calloc(1,rom_n+4); w=calloc(2,rom_n/2+2); for(i=0;i<rom_n/2;i++) w[i]=rom[i*2]<<8|rom[i*2+1]; tracing=1; bfr=calloc(4,rom_n/64+2); bcnt=calloc(2,rom_n/64+2); rCpu=calloc(4,rom_n/16+1); rDma=calloc(4,rom_n/16+1); rZ=calloc(4,rom_n/16+1); }
+  ClownMDEmu_Constant_Initialise(); ClownMDEmu_Initialise(&emu,&cfg,&cb); ClownMDEmu_SetCartridge(&emu,cd?0:w,cd?0:rom_n/2); ClownMDEmu_HardReset(&emu,!cd,cd); }
+EXPORT void w_frame(unsigned p1,unsigned p2){ pad=p1; pad2=p2; fmfm=psgpsg=pcmpcm=0; frame_no++; ClownMDEmu_Iterate(&emu); if(want_sound){ memset(mix,0,sizeof mix); add(fmb,fmfm,2,1); add(psgb,psgpsg,1,8); add(pcmb,pcmpcm,2,4); } }
+EXPORT void w_poke(unsigned ad,unsigned b){ cc_u16l*q=&emu.state.m68k.ram[(ad&0xFFFF)>>1]; *q=ad&1?(*q&0xFF00)|b:(*q&0xFF)|b<<8; }
+EXPORT unsigned*w_fb(void){ return fb; } EXPORT int w_w(void){ return fw; } EXPORT short*w_audio(void){ return mix; } EXPORT unsigned w_left(int k){ return k==0?left_at:k==1?left_pc:left_from; } EXPORT int*w_tracks(void){ return tracks; } EXPORT int w_ntracks(void){ return ntracks; } EXPORT unsigned w_frames(void){ return frame_no; }
+EXPORT char*w_json(void){ int k; FILE*o=open_memstream(&json,&json_n); fprintf(o,"{\"romSize\":%u,\"fd06\":%d,\"fd06pc\":%u,\"ex\":\"",rom_n,fd06_writes,fd06_pc); for(k=0;k<(int)rom_n;k+=2) fprintf(o,"%02x",ex[k]);
+  fprintf(o,"\",\"org\":["); for(k=1;k<norg;k++) fprintf(o,"%s[%u,%d,%d,%d,%u,%u,%u,%u]",k>1?",":"",org[k].pc,org[k].kind,org[k].ext,org[k].flags,org[k].src,org[k].val,org[k].lo==~0u?0:org[k].lo,org[k].hi); fprintf(o,"],\"cmp\":["); for(k=0;k<ncmp;k++) fprintf(o,"%s[%d,%d]",k?",":"",cmpPair[k][0],cmpPair[k][1]); fprintf(o,"],\"unknown\":["); for(k=0;k<nunk;k++) fprintf(o,"%s[%u,%u,\"%c\"]",k?",":"",unk[k].pc,unk[k].addr,unk[k].what); fprintf(o,"],\"md\":["); for(k=0;k<nmd;k++) fprintf(o,"%s[%u,%u]",k?",":"",md_log[k][0],md_log[k][1]); fprintf(o,"],\"ld\":["); for(k=0;k<nld;k++) fprintf(o,"%s[%u,%u]",k?",":"",ld[k].pc,ld[k].src); fprintf(o,"],\"ipl\":["); for(k=0;k<nipl;k++) fprintf(o,"%s%u",k?",":"",iplpc[k]); fprintf(o,"],\"wipe\":["); for(k=0;k<nwipe;k++) fprintf(o,"%s%u",k?",":"",wipepc[k]); fprintf(o,"],\"mbox\":["); for(k=0;k<nmb;k++) fprintf(o,"%s[%u,%u]",k?",":"",mb[k].pc,mb[k].a); fprintf(o,"],\"zbanks\":["); for(k=0;k<nzb;k++) fprintf(o,"%s%u",k?",":"",zbk[k]); fprintf(o,"],\"z80\":\""); for(k=0;k<8192;k++) fprintf(o,"%02x",emu.state.z80.ram[k]);
+  fprintf(o,"\",\"first\":["); for(k=1;k<nfd;k++) fprintf(o,"%s[%u,%d,%u,%u,%u,%u,%u]",k>1?",":"",fd[k].pc,fd[k].reg,fd[k].org,fd[k].len,fd[k].back,fd[k].life,fd[k].times); fprintf(o,"],\"dma\":["); for(k=0;k<ndl;k++) fprintf(o,"%s[%u,%u]",k?",":"",dl[k].src,dl[k].len); fprintf(o,"],\"frames\":%u,\"blocks\":[",frame_no); for(k=0;k<(int)rom_n/64;k++) fprintf(o,"%s%d",k?",":"",bcnt[k]); fprintf(o,"],\"spmin\":%u,\"ram\":\"",spmin); for(k=0;k<32768;k+=16){ int b=0,j; for(j=0;j<16;j++) b|=ramu[k+j]; fputc(48+b,o); } fprintf(o,"\"}"); fclose(o); return json; }
+EXPORT unsigned w_json_n(void){ return json_n; }

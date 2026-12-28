@@ -54,14 +54,16 @@ static u16 buffered(void){ u32 lo=vn<an?vn:an; return (u16)(wr-lo); }
 /* ---------- PCM ---------- */
 static void pcm_delay(void){ volatile u16 i; for(i=0;i<3;i++); }
 #define PCM(r,v) do{ R8(0xFF0001+(r)*2)=(v); pcm_delay(); }while(0)
-static void pcm_rate(u16 fd,u8 vol){ u16 c; for(c=0;c<2;c++){ PCM(7,0xC0|c); PCM(0,vol); PCM(2,fd&255); PCM(3,fd>>8); } }
+/* sh.rsv&1: each side plays on two channels in step, for twice the level */
+static u8 pcm_fresh; static u8 pcm_on(void){ return sh.rsv&1?(sh.ch==2?0xF0:0xFA):(sh.ch==2?0xFC:0xFE); }
+static void pcm_rate(u16 fd,u8 vol){ u16 c,n=sh.rsv&1?4:2; for(c=0;c<n;c++){ PCM(7,0xC0|c); PCM(0,vol); PCM(2,fd&255); PCM(3,fd>>8); } }
 static void pcm_fill(u8 v){ u16 b,i; for(b=0;b<16;b++){ volatile u8*p=(volatile u8*)0xFF2001; PCM(7,b); for(i=0;i<4096;i++){ *p=v; p+=2; } } }
 static void pcm_setup(void){
 	static u16 om; u16 c,m=slots*sh.samples; PCM(8,0xFF); if(om&&om!=m){ PCM(7,(om>>12)&15); R8(0xFF2001+2*(om&0xFFF))=0; PCM(7,8+((om>>12)&7)); R8(0xFF2001+2*(om&0xFFF))=0; } om=m; 
 	PCM(7,((slots*sh.samples)>>12)&15); R8(0xFF2001+2*((slots*sh.samples)&0xFFF))=0xFF;
 	PCM(7,8+(((slots*sh.samples)>>12)&7)); R8(0xFF2001+2*((slots*sh.samples)&0xFFF))=0xFF;
-	for(c=0;c<2;c++){ PCM(7,0xC0|c); PCM(0,0); PCM(1,sh.ch==2?(c?0xF0:0x0F):0xFF); PCM(2,0); PCM(3,0); PCM(4,0); PCM(5,c?0x80:0); PCM(6,c?0x80:0); }
-	PCM(7,0xC0); PCM(8,sh.ch==2?0xFC:0xFE);
+	for(c=0;c<(sh.rsv&1?4:2);c++){ PCM(7,0xC0|c); PCM(0,0); PCM(1,sh.ch==2?(c&1?0xF0:0x0F):0xFF); PCM(2,0); PCM(3,0); PCM(4,0); PCM(5,c&1?0x80:0); PCM(6,c&1?0x80:0); }
+	PCM(7,0xC0); PCM(8,pcm_on()); pcm_fresh=1;
 }
 static void pcm_write(u16 addr,const u8 *s,u16 n){ while(n){ u16 k=0x1000-(addr&0xFFF); if(k>n)k=n; PCM(7,0x80|(addr>>12)); pcm_copy((u8*)(0xFF2001UL+((u32)(addr&0xFFF)<<1)),s,k>>2); s+=k; addr+=k; n-=k; } PCM(7,0xC0); }
 static u16 pcm_pos(void){ u8 h,l,h2; do{ h=R8(0xFF0023); l=R8(0xFF0021); h2=R8(0xFF0023); }while(h!=h2); return ((u16)h<<8)|l; }
@@ -77,7 +79,7 @@ static void clock_service(void){
 		clk_q=(u8)div16((u32)(u16)(p-s*sh.samples)<<2,sh.samples)&3;
 		if(clk>=an){ if(beyond(clk)){ ended=1; streaming=0; rd_stop(); job=0; } else stalled=1; pcm_rate(0,0); }
 	} else if(stalled && !paused){
-		if(first_out && (wr>=clk+(sh.type&1?13:16) || beyond(wr)) && (an>=clk+3 || beyond(an))){ stalled=0; pcm_rate(sh.fd,pcmvol); }
+		if(first_out && (wr>=clk+(sh.type&1?13:16) || beyond(wr)) && (an>=clk+3 || beyond(an))){ stalled=0; if(pcm_fresh && (sh.rsv&1)){ PCM(8,0xFF); pcm_rate(sh.fd,pcmvol); PCM(8,pcm_on()); } else pcm_rate(sh.fd,pcmvol); pcm_fresh=0; }
 	}
 	publish();
 }
@@ -87,7 +89,7 @@ static void audio_feed(void){
 	f=slot_addr(an); at=(u16)((an-base)%slots)*sh.samples;
 	if(sh.type==3){ static u8 quiet[1460] __attribute__((aligned(4))); pcm_write(at,quiet,sh.samples); }
 	else if(sh.type==1){ const u8*a=f+fbytes-sh.samples*sh.ch; pcm_write(at,a,sh.samples); if(sh.ch==2) pcm_write(0x8000+at,a+sh.samples,sh.samples); }
-	else { static u8 cv; u8 v=(u8)CMD[6]&3; if(v>=sh.nvar) v=0; if(an==base||((const MusHdr*)f)->v[v].snaplen) cv=v; v=cv; slotvar[an&31]=v; pcm_write(at,f+((const MusHdr*)f)->v[v].pcm,sh.samples); }
+	else { static u8 cv; u8 v=(u8)CMD[6]&3; if(v>=sh.nvar) v=0; if(an==base||((const MusHdr*)f)->v[v].snaplen) cv=v; v=cv; slotvar[an&31]=v; f+=((const MusHdr*)f)->v[v].pcm; pcm_write(at,f,sh.samples); if(sh.ch==2) pcm_write(0x8000+at,f+sh.samples,sh.samples); }
 	an++;
 }
 static void cd_service(void){

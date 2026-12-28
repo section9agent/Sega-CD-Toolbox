@@ -158,6 +158,9 @@ CC_ATTRIBUTE_PRINTF(1, 2) static void Clown68000_PrintError(const char *format, 
 
 static void Group0Exception(Stuff *stuff, cc_u16f vector_offset, cc_u32f access_address, cc_bool is_a_read);
 
+#ifdef SCD_WATCH /* Sega CD Toolbox: the cartridge converter follows every instruction */
+extern void trace_step(Clown68000_State*,const Clown68000_ReadWriteCallbacks*);
+#endif
 /* Memory reads */
 
 static cc_u32f ReadAddress(Stuff *stuff, cc_u32f address)
@@ -2465,6 +2468,9 @@ cc_u32f Clown68000_DoCycles(Clown68000_State *state, const Clown68000_ReadWriteC
 			/* Figure out which instruction this is. */
 			const Instruction instruction = DecodeOpcode(&stuff.opcode, ReadWord(&stuff, state->program_counter));
 
+#ifdef SCD_WATCH
+			trace_step(state,callbacks);
+#endif
 			/* We already pre-fetched the instruction, so just advance past it. */
 			state->instruction_register = stuff.opcode.raw;
 			IncrementProgramCounter(state, 2);

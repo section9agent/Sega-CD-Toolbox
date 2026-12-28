@@ -1,0 +1,12 @@
+'use strict';
+// Applies IPS and BPS patches.
+const T=new Uint32Array(256).map((_,i)=>{ for(let k=0;k<8;k++) i=i&1?0xEDB88320^i>>>1:i>>>1; return i>>>0; }); const crc32=b=>{ let c=~0; for(const x of b) c=T[(c^x)&255]^c>>>8; return ~c>>>0; };
+const copierHeader=b=>b.length%1024===512&&b.length>1024;
+function bps(src,p){ if(crc32(p.subarray(0,p.length-4))!==p.readUInt32LE(p.length-4)) throw new Error('The patch file is damaged'); let o=4; const num=()=>{ let d=0,s=1; for(;;){ const x=p[o++]; d+=(x&127)*s; if(x&128) return d; s*=128; d+=s; } };
+  const sn=num(),tn=num(),mn=num(); o+=mn; const wantS=p.readUInt32LE(p.length-12),wantT=p.readUInt32LE(p.length-8); if(src.length!==sn||crc32(src)!==wantS){ if(crc32(src)===wantT) return {data:Buffer.from(src),note:'This ROM is already patched'}; throw new Error(`This patch is for a different version of the ROM (it wants ${sn} bytes, checksum ${wantS.toString(16).toUpperCase().padStart(8,'0')}; yours is ${src.length} bytes, ${crc32(src).toString(16).toUpperCase().padStart(8,'0')})`); }
+  const out=Buffer.alloc(tn); let w=0,sr=0,tr=0; const end=p.length-12; const rel=()=>{ const v=num(); return (v&1?-1:1)*Math.floor(v/2); };
+  while(o<end){ const d=num(),n=Math.floor(d/4)+1; switch(d%4){ case 0: src.copy(out,w,w,w+n); w+=n; break; case 1: p.copy(out,w,o,o+n); o+=n; w+=n; break; case 2: sr+=rel(); src.copy(out,w,sr,sr+n); sr+=n; w+=n; break; case 3: tr+=rel(); for(let k=0;k<n;k++) out[w++]=out[tr++]; } }
+  if(crc32(out)!==wantT) throw new Error('The patched game does not match what the patch promised'); return {data:out}; }
+function ips(src,p){ const parts=[]; let o=5,size=src.length,cut=0; for(;;){ if(o+3>p.length) throw new Error('The patch file is cut short'); if(p.toString('latin1',o,o+3)==='EOF'){ if(p.length-o===6) cut=p.readUIntBE(o+3,3); break; } const at=p.readUIntBE(o,3),n=p.readUInt16BE(o+3); o+=5; let d; if(n){ d=p.subarray(o,o+n); o+=n; } else { d=Buffer.alloc(p.readUInt16BE(o),p[o+2]); o+=3; } parts.push([at,d]); size=Math.max(size,at+d.length); } const out=Buffer.alloc(size); src.copy(out); for(const [a,d] of parts) d.copy(out,a); return {data:cut?out.subarray(0,cut):out}; }
+function apply(src,p){ let s=src,note; if(copierHeader(s)){ s=s.subarray(512); note='An old copier header was removed from the ROM'; } const m=p.toString('latin1',0,5); const r=m.startsWith('BPS1')?bps(s,p):m==='PATCH'?ips(s,p):null; if(!r) throw new Error('This kind of patch is not supported (only .bps and .ips are)'); return {note,...r}; }
+module.exports={apply,crc32};

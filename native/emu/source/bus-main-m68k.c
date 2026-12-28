@@ -20,6 +20,14 @@
 static cc_u32f mars_t;
 void mars_to(cc_u32f t){ if(t>mars_t){ mars_sync((uint32_t)(t-mars_t)); mars_t=t; } }
 void mars_wrap(cc_u32f n){ mars_t=mars_t>n?mars_t-n:0; }
+#ifdef SCD_WATCH
+extern unsigned trace_cart(unsigned,int,unsigned); extern void wram_dma(unsigned,unsigned,unsigned),msuwrite(unsigned,unsigned),mdwrite(unsigned,unsigned);
+#else
+#define trace_cart(a,d,v) (v)
+#define wram_dma(a,b,c)
+#define msuwrite(a,b)
+#define mdwrite(a,b)
+#endif
 static const cc_u16l megacd_boot_rom[] = {
 #include "mega-cd-boot-rom.c"
 };
@@ -475,7 +483,7 @@ cc_u16f M68kReadCallbackWithCycleWithDMA(const void* const user_data, const cc_u
 					}
 					else
 					{
-						value = clownmdemu->cartridge_buffer[cartridge_address_word];
+						value = trace_cart(address,is_vdp_dma,clownmdemu->cartridge_buffer[cartridge_address_word]);
 					}
 				}
 			}
@@ -513,6 +521,7 @@ cc_u16f M68kReadCallbackWithCycleWithDMA(const void* const user_data, const cc_u
 						/* Delay WORD-RAM DMA transfers. This is a real bug on the Mega CD that games have to work around. */
 						/* This can easily be seen in Sonic CD's FMVs. */
 						const cc_u16f delayed_value = value;
+						{ wram_dma(address,(unsigned)clownmdemu->m68k.program_counter,clownmdemu->vdp.state.access.selected_buffer*65536+clownmdemu->vdp.state.access.address_register); }
 
 						value = clownmdemu->state.mega_cd.delayed_dma_word;
 						clownmdemu->state.mega_cd.delayed_dma_word = delayed_value;
@@ -914,6 +923,7 @@ void M68kWriteCallbackWithCycle(const void* const user_data, const cc_u32f addre
 		if (mars_write(address, value, mask)) return;
 	}
 
+	if ((address&0xFFFFE0)==0xA12000){ msuwrite(address,value); }
 	switch (address / 0x200000)
 	{
 		default:
@@ -921,6 +931,7 @@ void M68kWriteCallbackWithCycle(const void* const user_data, const cc_u32f addre
 			/* Fallthrough */
 		case 0x000000 / 0x200000:
 		case 0x200000 / 0x200000:
+			{ mdwrite(address,value); }
 		case 0x400000 / 0x200000:
 		case 0x600000 / 0x200000:
 			/* Cartridge, Mega CD. */
@@ -1172,7 +1183,7 @@ void M68kWriteCallbackWithCycle(const void* const user_data, const cc_u32f addre
 							/* RESET, HALT */
 							Clown68000_ReadWriteCallbacks m68k_read_write_callbacks;
 
-							const cc_bool interrupt = (high_byte & (1 << 0)) != 0;
+							const cc_bool interrupt = do_high_byte && (high_byte & (1 << 0)) != 0;
 							const cc_bool bus_request = (low_byte & (1 << 1)) != 0;
 							const cc_bool reset = (low_byte & (1 << 0)) == 0;
 

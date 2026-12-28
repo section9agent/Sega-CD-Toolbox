@@ -77,7 +77,10 @@ static void load_font(void){
 			VD=(u16)(l>>16); VD=(u16)l; } }
 	/* misc: 9 LED tiles = 3 colours x (0,1,2 segments lit) */
 	vaddr(V_MISC); for(c=0;c<3;c++) for(s=0;s<3;s++) for(y=0;y<8;y++){ u8 seg=y<4?1:0; u32 l; if((y&3)==3) l=0; else l=(s>seg)?0x01111110UL*(7+c):0x04444440UL; VD=(u16)(l>>16); VD=(u16)l; }
+	
+#ifndef MARS
 	vaddr(V_SPR); for(c=0;c<NSPR*8;c++){ VD=(u16)(sprtiles[c]>>16); VD=(u16)sprtiles[c]; }
+#endif
 }
 static void drop(u16 x,u16 y,u16 w);
 static u16 slen(const char*s,u16 m){ u16 n=0; while(n<m&&s[n])n++; return n; }
@@ -133,9 +136,9 @@ static char* tstr(u16 s){ u16 h=div16(s,3600); u16 m; s=mod16(s,3600); m=div16(s
 
 /* ---- pad ---- */
 enum{ P_U=1,P_D=2,P_L=4,P_R=8,P_B=16,P_C=32,P_A=64,P_S=128 };
-static u8 held,edge,rep; static u8 rept;
+static u8 held,edge,rep,ekeep; static u8 rept;
 static void pad(void){ u8 a,b,n; R8(0xA10003)=0x40; __asm__ volatile("nop\n\tnop\n\tnop"); a=R8(0xA10003); R8(0xA10003)=0; __asm__ volatile("nop\n\tnop\n\tnop"); b=R8(0xA10003); R8(0xA10003)=0x40;
-	n=~((a&0x3F)|((b&0x30)<<2)); edge=n&~held; if(n!=held) rept=18; held=n; rep=edge; if(held&15){ if(!--rept){ rept=5; rep|=held&15; } } }
+	n=~((a&0x3F)|((b&0x30)<<2)); edge=n&~held; if(n!=held) rept=18; held=n; rep=edge; if(held&15){ if(!--rept){ rept=5; rep|=held&15; } } ekeep|=edge; }
 
 /* ---- sub CPU ---- */
 static u8 seq, epoch; static u16 acked;
@@ -225,14 +228,15 @@ static void fade_to(u8 to){
 	while(fade!=to){ if(fade<to)fade+=2; else fade-=2; vsync(); pal_push(); } }
 static void show_scr(u32 lba,u16 n,u16 keepui){
 #ifdef MARS
-	mars_scr(lba,n); { u16 j; for(j=0;j<48;j++) cram[j]=0; } vfill(V_B1,BLANK,2048); if(!movn) return; lba+=mov; n=movn; keepui=1;
-#endif
+	mars_scr(lba,n); { u16 j; for(j=0;j<48;j++) cram[j]=0; } vfill(V_B1,BLANK,2048);
+#else
 	{
 	u16 i,y; const u16*p; u32 t; load_wait(lba,n); fade_to(14); disp(0); cells_reset(0);
 	p=(const u16*)(FILEP+8); for(i=0;i<(keepui?48:64);i++) cram[i]=p[i]; copy_long(parm,(void*)(FILEP+136),8);
 	p=(const u16*)(FILEP+168); for(y=0;y<28;y++){ vaddr(V_B1+(y<<7)); for(i=0;i<40;i++) VD=*p++; service(); }
 	n=R16(FILEP+4); t=FILEP+2432; for(i=0;i<n;i+=64){ u16 k=n-i; if(k>64)k=64; dma_vram(t+((u32)i<<5),i<<5,k<<4); }
 	file_done(); }
+#endif
 }
 static void uipal(void){ u16 i; for(i=0;i<16;i++) cram[48+i]=toc->uipal[i]; }
 #ifdef MARS
@@ -241,6 +245,12 @@ static void uipal(void){ u16 i; for(i=0;i<16;i++) cram[48+i]=toc->uipal[i]; }
 static void show_art(u32 lba,u16 n,u16 x,u16 y){ u16 i,j; const u16*p; if(!lba){ return; } load_wait(lba,n); p=(const u16*)(FILEP+8); for(i=0;i<16;i++) cram[32+i]=p[i]; for(i=0;i<4;i++){ { u16 t=vticks; while(vticks==t); dma_vram(FILEP+64+((u32)i<<11),V_ART+(i<<11),1024); } } file_done(); pal_push(); for(j=0;j<16;j++){ drop(x,y+j,16); vaddr(V_A+(((y+j)*pw+x)<<1)); for(i=0;i<16;i++) VD=0xC000|(T(V_ART)+(j<<4)+i); } }
 #endif
 
+#ifdef MARS
+#define vu_lvl lvl
+#define vu_peak peak
+static u8 lvl[11],peak[11];
+#include "ui32.c"
+#endif
 #include "video.c"
 #include "music.c"
 

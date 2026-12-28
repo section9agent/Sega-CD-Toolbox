@@ -10,7 +10,7 @@ void on_pwm(void){ volatile Shared*s=SH; u32 r=s->a_r,w=s->a_w,k; R16(0x2000401C
 	for(k=0;k<3&&!(PWMMONO&0x8000);k++){ if(s->a_run&&r!=w){ PWMST=((u32*)THRU(ARING))[r&(ARINGN-1)]; r++; } else { u32 h=((u32)s->cyc>>1)+1; PWMST=h<<16|h; if(s->a_run) s->a_under++; } } s->a_r=r; }
 static u32 silent;
 static void slave_audio(void){ volatile Shared*s=SH; if(s->a_reset){ s->a_run=0; s->a_w=s->a_r=0; a_err[0]=a_err[1]=0; s->a_done=s->a_req; s->a_reset=0; return; }
-	if(s->a_done!=s->a_req){ const u8*p=(const u8*)THRU(s->a_pb[s->a_done&3]); u32 n=*(const u16*)(p+2),fl=*(const u16*)(p+4),w=s->a_w,at=w&(ARINGN-1); static u32 tmp[1536]; u32 i; const u32*q; u32*d;
+	if(s->a_done!=s->a_req){ const u8*p=(const u8*)THRU(s->a_pb[s->a_done&3]); u32 n=*(const u16*)(p+2),fl=*(const u16*)(p+4),w=s->a_w,at=w&(ARINGN-1); u32*const tmp=STMP; u32 i; const u32*q; u32*d;
 		if(n>1536) n=1536; purge(); if(s->a_w-s->a_r+n>ARINGN) return; /* wait for room */ p=(const u8*)s->a_pb[s->a_done&3];
 		unpack((const s8*)p+16,(u16*)tmp,n,0); if(fl&2) unpack((const s8*)p+16+4+n,(u16*)tmp,n,1); else for(i=0;i<n;i++) ((u16*)tmp)[i*2+1]=((u16*)tmp)[i*2];
 		q=tmp; d=ARING; for(i=0;i<n;i++){ d[at]=q[i]; at=(at+1)&(ARINGN-1); } s->a_w=w+n; s->a_done++; } (void)silent; }
@@ -18,14 +18,15 @@ void on_vint_s(void){ R16(0x20004016)=0; R16(0x20004016); }
 void on_cmd_s(void){ R16(0x2000401A)=0; R16(0x2000401A); } void on_pwm_m(void){ R16(0x2000401C)=0; R16(0x2000401C); } void on_hint(void){ R16(0x20004018)=0; R16(0x20004018); } void on_vres(void){ R16(0x20004014)=0; for(;;); }
 /* jobs the master hands over: 1 copy picture lines, 2 effect lines */
 static void copy_rows(int y0,int y1,int x,int w,int top){ int y; const u16*s=REF+y0*w; for(y=y0;y<y1;y++){ copy16(FB+256+(y*320)+x,s,w>>3); s+=w; } (void)top; }
-static void run_job(void){ volatile Shared*s=SH; u32 j=s->job; if(j==s->jobdone) return; if((j&3)==1){ purge(); copy_rows(s->jobarg[0],s->jobarg[1],s->jobarg[2],s->jobarg[3],0); } else if((j&3)==2){ purge(); fx_part(s->jobarg[2],s->jobarg[0],s->jobarg[1]); fx_boxes(s->jobarg[0],s->jobarg[1]); } s->jobdone=j; }
+static u16 lbS[160] __attribute__((aligned(16))),lbM[160] __attribute__((aligned(16)));
+static void run_job(void){ volatile Shared*s=SH; u32 j=s->job; if(j==s->jobdone) return; if((j&3)==1){ purge(); copy_rows(s->jobarg[0],s->jobarg[1],s->jobarg[2],s->jobarg[3],0); } else if((j&3)==2){ purge(); if(fxid) fx_part(s->jobarg[2],s->jobarg[0],s->jobarg[1],lbS); else pic_part(s->jobarg[0],s->jobarg[1],lbS); } else if((j&3)==3){ purge(); fx_post(s->jobarg[0],s->jobarg[1],lbS); } s->jobdone=j; }
 void slave(void){ int i; CCR=0x10; CCR=0x01; while(COMM[0]);
 	PWMCYC=1044; PWMCTL=0x0205; for(i=0;i<3;i++) PWMMONO=522;
 	R8(0x20004001)=1; set_sr(0x20); for(;;){ slave_audio(); run_job(); } }
 /* ---------------- master ---------------- */
-extern u16 fxid; static volatile struct { u16 cmd,a,b,c; } q[16]; static volatile u32 qh,qt; static volatile u32 dma_busy; static volatile u32 pend_frames; static volatile u8 rst,show_req,show_first,cur_cmd; static u16 palbuf[256+16] __attribute__((aligned(16)));
+extern u16 fxid; static volatile struct { u16 cmd,a,b,c; } q[16]; static volatile u32 qh,qt; static volatile u32 dma_busy; static volatile u32 pend_frames; static volatile u8 ui_new; static volatile u8 rst,show_req,show_first,cur_cmd; static u16 palbuf[256+16] __attribute__((aligned(16)));
 #define CHCR0 R32(0xFFFFFF8C)
-static u32 dst_addr(u32 what,u32 off){ switch(what){ case 0: return (u32)PKT(0)+off; case 1: return (u32)PKT(1)+off; case 2: return (u32)BGIMG+off; case 3: return (u32)TEX+off; case 4: return (u32)ART+off; case 6: return (u32)BGIMG+65536+off; case 7: return (u32)palbuf+off; default: return (u32)WORK+off; } }
+static u32 dst_addr(u32 what,u32 off){ switch(what){ case 0: return (u32)PKT(0)+off; case 1: return (u32)PKT(1)+off; case 2: return (u32)BGIMG+off; case 3: return (u32)TEX+off; case 4: return (u32)ART+off; case 6: return (u32)BGIMG+65536+off; case 5: return (u32)wid_in+off; case 7: return (u32)palbuf+off; case 9: return (u32)vubuf+off; case 10: return (u32)PKT(0)+0x1000+off; case 11: return FXCODE+off; default: return (u32)WORK+off; } }
 /* keeps the sound in step with the disc clock by bending the sample rate a hair (under 0.4%) */
 static s32 ef; static u16 tick_l; static u8 tick_n;
 static void audio_sync(u32 a,u16 frame){ volatile Shared*s=SH; s32 at,adj; /* a: bit 0 start, rest = wanted delay in samples */
@@ -36,7 +37,7 @@ void on_cmd(void){ u16 c=COMM[0],k=c&255; R16(0x2000401A)=0; R16(0x2000401A); if
 	else { if(k==M_RESET){ qh=qt; SH->a_reset=1; pend_frames=0; rst=1; show_req=0; COMM[7]=qt; COMM[1]=c; return; }
 		if(k==M_TICK){ COMM[1]=c; audio_sync(COMM[2],COMM[3]); return; }
 		if(k==M_SHOW){ show_req=1; if(COMM[2]) show_first=1; COMM[1]=c; return; }
-		if(k==M_PAUSE) SH->a_run=0; else if(k==M_RESUME) SH->a_run=1; else if(k==M_VOL) SH->vol=COMM[2];
+		if(k==M_PAUSE) SH->a_run=0; else if(k==M_RESUME) SH->a_run=1; else if(k==M_VOL) SH->vol=COMM[2]; else if(k==M_UI){ wdirty[COMM[2]>>5]|=1u<<(COMM[2]&31); ui_new=1; }
 		else { if(k==M_PKT||k==M_AUDIO){ SH->a_pb[SH->a_req&3]=(u32)PKT(COMM[2]&1); SH->a_req++; if(k==M_AUDIO){ volatile Shared*s=SH; const u16*p=(const u16*)THRU(PKT(COMM[2]&1)); s->frame_r0=p[1]; if(p[0]!=s->cyc){ s->cyc=p[0]; s->cycadj=0; PWMCYC=p[0]; } COMM[1]=c; return; } pend_frames++; } q[qt&15].cmd=k; q[qt&15].a=COMM[2]; q[qt&15].b=COMM[3]; qt++; } }
 	COMM[1]=c; }
 static volatile u32 vt; u8 vu[8]; static u16 pal_tgt[256]; static u16 fade_cur=0,fade_to=32; static u8 pal_dirty;
@@ -74,31 +75,48 @@ static void decode(const u8*pk){ const u16*h=(const u16*)pk; int bw=h[3]>>8,bh=h
 			if(t==1){ const u32*c=CB1+(*p++<<3); o[0]=c[0];o[1]=c[1];o+=st;o[0]=c[2];o[1]=c[3];o+=st;o[0]=c[4];o[1]=c[5];o+=st;o[0]=c[6];o[1]=c[7]; }
 			else if(t==2){ const u32*a=CB4+(p[0]<<1),*b=CB4+(p[1]<<1); o[0]=a[0];o[1]=b[0];o+=st;o[0]=a[1];o[1]=b[1];o+=st; a=CB4+(p[2]<<1); b=CB4+(p[3]<<1); p+=4; o[0]=a[0];o[1]=b[0];o+=st;o[0]=a[1];o[1]=b[1]; }
 			else { u32 v=*p++; u16*e=(u16*)o; const u16*s=e+(s32)(v>>4)-8+((s32)(v&15)-8)*w; int j,sw=w; if(s<e){ s+=3*w; e+=3*w; sw=-w; } for(j=0;j<4;j++){ u16 a=s[0],b=s[1],c=s[2],g=s[3]; e[0]=a;e[1]=b;e[2]=c;e[3]=g; e+=sw; s+=sw; } } } } } }
-static void split(int kind,int y0,int y1,int a2,int a3){ volatile Shared*s=SH; int mid=(y0+y1)>>1; s->jobarg[0]=mid; s->jobarg[1]=y1; s->jobarg[2]=a2; s->jobarg[3]=a3; s->job=((s->job>>2)+1)<<2|kind; if(kind==1) copy_rows(y0,mid,a2,a3,0); else { fx_part(a2,y0,mid); fx_boxes(y0,mid); } while(s->jobdone!=s->job); }
-static u8 ready,mode;
+/* the dividing line between the two processors follows whoever finished first */
+static int bal=112;
+static void split(int kind,int y0,int y1,int a2,int a3){ volatile Shared*s=SH; int mid=kind==2?bal:(y0+y1)>>1; s->jobarg[0]=mid; s->jobarg[1]=y1; s->jobarg[2]=a2; s->jobarg[3]=a3; s->job=((s->job>>2)+1)<<2|kind; if(kind==1) copy_rows(y0,mid,a2,a3,0); else if(kind==3) fx_post(y0,mid,lbM); else { if(fxid) fx_part(a2,y0,mid,lbM); else pic_part(y0,mid,lbM); if(s->jobdone!=s->job){ if(bal<200) bal+=4; } else if(bal>28) bal-=2; } while(s->jobdone!=s->job); }
+static u8 ready,mode,art_new;
 static void pal_send(void){ int i; if(FBCTL&0x2000||1){ for(i=0;i<256;i++){ u32 c=pal_tgt[i]; if(fade_cur<32){ u32 r=((c&31)*fade_cur)>>5,g=(((c>>5)&31)*fade_cur)>>5,b=(((c>>10)&31)*fade_cur)>>5; c=(c&0x8000)|b<<10|g<<5|r; } PAL[i]=c; } } }
-static u16 art_on,art_x,art_y; 
-static void draw_art(void){ int y; u8*f=(u8*)(FB+256); const u8*a=ART; if(!art_on) return; for(y=0;y<art_on;y++) copy16(f+(art_y+y)*320+art_x,a+y*128,8); }
+static u16 art_on,art_x,art_y; static u8 skipshow,vui; static u32 lastpk;
+
+static void draw_art(void){ int y,x; const u8*a=ART; static u8 sh; if(!art_on) return; if(art_new){ art_new=0; sh=0; } if(sh<140) sh+=14;
+	for(y=0;y<art_on;y++){ int yy=art_y+y; u8*f=PXL(yy)+art_x; const u8*s=a+y*128; if(yy>=224) break; if(sh<128){ /* a new cover opens from its middle row */ int d=y<64?63-y:y-64; if(d>(sh>>1)) continue; } copy16(f,s,8); if(y==0||y==art_on-1) for(x=0;x<128;x+=2) *(u16*)(f+x)=0x0E0E; else { f[0]=f[127]=14; } if(sh<128&&0) f[x]=15; } }
 static u32 fxt,fxspeed;
+/* a stopped movie becomes the backdrop for a menu: its last picture in shades of the theme colour */
+static void freeze(void){ int x,y,l=(320-vw)>>1,top=(224-vh)>>1; const u16*s=REF; u8*d=BGIMG; static u8 ln[320]; int live=mode==2; DISPMODE=0; ready=0;
+	/* the picture sits in the same memory, two bytes a dot: squeeze it to one byte in place first, then spread it out from the bottom */
+	if(live){ for(y=0;y<vw*vh;y++){ u32 c=s[y]; int v=(c&31)*5+(c>>5&31)*9+(c>>10&31)*2; d[y]=16+(v>>3); } for(y=vh-1;y>=0;y--){ for(x=0;x<vw;x++) ln[x]=d[y*vw+x]; { u8*o=d+(y+top)*320; for(x=0;x<l;x++) o[x]=o[319-x]=16; for(x=0;x<vw;x++) o[l+x]=ln[x]; } } for(y=0;y<224;y++) if(y<top||y>=top+vh) for(x=0;x<320;x++) d[y*320+x]=16; }
+	else for(y=0;y<17920;y++) ((u32*)d)[y]=0x10101010;
+	{ int i; u32 a=pal_tgt[14],b=0x7FFF; for(i=0;i<80;i++){ u32 c=0; int k; for(k=0;k<15;k+=5){ int p=a>>k&31,q=b>>k&31,v; v=i<56?p*i/56:p+(q-p)*(i-56)/24; c|=(u32)v<<k; } if(i<64) pal_tgt[16+i]=c; if(!(i&1)&&i<56) pal_tgt[128+(i>>1)]=(c>>2)&0x1CE7; } pal_dirty=1; } }
+static void page(void){ int k; if(mode!=1){ DISPMODE=0; for(k=0;k<2;k++){ wait_flip(); fill(0,36352); linetab(256,224,160); flip(); wait_flip(); } } mode=1; pal_dirty=1; }
 
 static void done_cmd(void){ set_sr(0xF0); if(!rst) COMM[7]=qh; set_sr(0x20); }
-void master(void){ u32 lastv=0; { extern u32 __bss[],__end[]; u32*b=__bss; while(b<__end) *b++=0; } CCR=0x10; CCR=0x01; SH->vol=256; SH->cyc=1044; tables(); while(COMM[0]); COMM[2]=COMM[3]=COMM[7]=0; R8(0x20004000)=0x80; cur_fs=FBCTL&1; R8(0x20004001)=0x0A; set_sr(0x20); COMM[1]=1;
+extern u32 nframes;
+void master(void){ u32 lastv=0; { extern u32 __bss[],__end[]; u32*b=__bss; while(b<__end) *b++=0; } CCR=0x10; CCR=0x01; SH->vol=256; SH->cyc=1044; tables(); ui_clear(); while(COMM[0]); COMM[2]=COMM[3]=COMM[7]=0; R8(0x20004000)=0x80; cur_fs=FBCTL&1; R8(0x20004001)=0x0A; set_sr(0x20); COMM[1]=1;
 	for(;;){ u16 c=0,a=0,b=0;
-		if(rst){ rst=0; ready=0; show_first=0; }
+		if(rst){ rst=0; ready=0; show_first=0; skipshow=0; }
+		if(show_req&&skipshow){ show_req=0; skipshow--; continue; }
 		if(ready&&show_req){ u8 f=show_first; show_req=0; show_first=0; flip(); ready=0; if((DISPMODE&3)!=2){ wait_flip(); show_mode(2); } (void)f; continue; }
-		if(qh!=qt){ set_sr(0xF0); if(qh!=qt){ c=q[qh&15].cmd; a=q[qh&15].a; b=q[qh&15].b; if(c==M_PKT&&ready) c=0; else qh++; } set_sr(0x20); } /* interrupts stay open while idle: some emulators only look for them now and then */
+		if(qh!=qt&&!(ready&&q[qh&15].cmd==M_PKT)){ /* a picture that has to wait must not keep closing the door on interrupts */ set_sr(0xF0); if(qh!=qt){ c=q[qh&15].cmd; a=q[qh&15].a; b=q[qh&15].b; if(c==M_PKT&&ready) c=0; else qh++; } set_sr(0x20); } /* interrupts stay open while idle: some emulators only look for them now and then */
 		if(c){ switch(c){
 			case M_PKT: { const u8*pk=PKT(a&1); const u16*h; purge(); h=(const u16*)pk; if(SH->cyc!=h[0]){ SH->cyc=h[0]; SH->cycadj=0; PWMCYC=h[0]; } SH->frame_r0=h[1];
-				if(vw!=(h[3]>>8)*8||vh!=(h[3]&255)*8||mode!=2){ video_mode((h[3]>>8)*8,(h[3]&255)*8); mode=2; }
-				decode(pk); if(rst) break; wait_flip(); split(1,0,vh,(320-vw)>>1,vw); while(!rst&&(s32)(SH->a_done-SH->a_req)<-1); if(!rst) ready=1; } break;
-			case M_OFF: DISPMODE=0; mode=0; art_on=0; ready=0; break;
+				if(vw!=(h[3]>>8)*8||vh!=(h[3]&255)*8||mode!=2){ ov_on=0; video_mode((h[3]>>8)*8,(h[3]&255)*8); mode=2; }
+				decode(pk); if(rst) break; if(ui_new){ ui_new=0; ui_update(); vui=1; } wait_flip(); split(1,0,vh,(320-vw)>>1,vw); ui_video(vw,vh,(320-vw)>>1,(224-vh)>>1,pal_tgt); lastpk=vt; while(!rst&&(s32)(SH->a_done-SH->a_req)<-1); if(!rst) ready=1; } break;
+			case M_OFF: ov_on=0; DISPMODE=0; mode=0; art_on=0; ready=0; ui_clear(); break;
 			case M_PAL: { int i; const u16*s=(const u16*)THRU(palbuf); for(i=0;i<b;i++) pal_tgt[a+i]=s[i]; pal_dirty=1; break; }
-			case M_ART: art_x=(a>>8)*8; art_y=(a&255)*8; art_on=b; break;
+			case M_ART: art_x=a>>8; art_x*=2; art_y=a&255; art_on=b; art_new=1; break;
+			case M_UICLR: ui_new=0; ui_clear(); art_on=0; break;
+			case M_FREEZE: { int i; freeze(); ov=TEX; ov_on=1; ui_clear(); fxid=0; for(i=0;i<256;i++) dim[i]=i; for(i=16;i<80;i++) dim[i]=128+((i-16)>>2)*3/2; fxspeed=1; page(); fade_cur=fade_to=32; break; }
 			case M_FADE: fade_to=a; if(b) fade_cur=a; pal_dirty=1; break;
-			case M_FX: { int k; wait_flip(); purge(); fx_init((const FxParm*)THRU(palbuf+256)); fxspeed=a?a:1; if(b) fxt=0; if(mode!=1){ DISPMODE=0; for(k=0;k<2;k++){ fill(0,36352); linetab(256,224,160); flip(); wait_flip(); } } purge(); mode=1; pal_dirty=1; break; }
+			case M_FX: { wait_flip(); purge(); ov_on=1; ov=*(const u16*)THRU(palbuf+256)?(u8*)BGIMG:TEX; if(!(a&0x8000)) ui_clear(); else ui_logo(); a&=0x7FFF; fxid=*(const u16*)THRU(palbuf+256); if(fxid) fx_init((const FxParm*)THRU(palbuf+256)); else { int n=((const u16*)THRU(palbuf+256))[2]; /* a picture made for a menu brings a second, darkened set of its n colours */ for(int i=0;i<256;i++) dim[i]=i>=16&&i<16+n?i+n:i; } fxspeed=a?a:1; if(b) fxt=0; page(); purge(); break; }
 			} done_cmd(); continue; }
-		if(mode==1&&vt!=lastv){ u32 v=vt,dv=v-lastv; int i; lastv=v; if(dv>4)dv=4; for(i=0;i<6;i++) vu[i]=COMM[4+(i>>1)]>>((i&1)?0:8); vu[6]=(vu[0]+vu[1])>>1; vu[7]=(vu[2]+vu[3]+vu[4])/3;
+		if(mode==2&&ui_new&&!show_req&&vt-lastpk>7&&(DISPMODE&3)==2){ ui_new=0; ui_update(); if(ready){ flip(); ready=0; skipshow=1; } wait_flip(); split(1,0,vh,(320-vw)>>1,vw); ui_video(vw,vh,(320-vw)>>1,(224-vh)>>1,pal_tgt); flip(); continue; }
+		if(mode==1&&vt!=lastv){ u32 v=vt,dv=v-lastv; int i; lastv=v; if(dv>4)dv=4; vtime=v; if(ui_new){ ui_new=0; ui_update(); } if(ui_on) ui_frame(dv); for(i=0;i<6;i++) vu[i]=COMM[4+(i>>1)]>>((i&1)?0:8); vu[6]=(vu[0]+vu[1])>>1; vu[7]=(vu[2]+vu[3]+vu[4])/3;
 			if(fade_cur!=fade_to){ int s=dv*2; if(fade_cur<fade_to){ fade_cur+=s; if(fade_cur>fade_to)fade_cur=fade_to; } else fade_cur=fade_cur>s+fade_to?fade_cur-s:fade_to; pal_dirty=1; }
-			fxt+=dv*fxspeed; fx_frame(fxt); wait_flip(); split(2,0,224,fxt,0); draw_art(); if(pal_dirty){ if(DISPMODE&3) while(!(FBCTL&0x8000)); pal_send(); pal_dirty=0; } flip(); if((DISPMODE&3)!=1){ wait_flip(); show_mode(1); } }
+			fxt+=dv*fxspeed; if(fxid) fx_frame(fxt); wait_flip(); split(2,0,224,fxt,0); if(fxid&&fx_two()&&ui_on) split(3,0,224,0,0); draw_art(); nframes++; if(pal_dirty){ if(DISPMODE&3) while(!(FBCTL&0x8000)); pal_send(); pal_dirty=0; } flip(); if((DISPMODE&3)!=1){ wait_flip(); show_mode(1); } }
 	} }
+u32 nframes;
 void* memcpy(void*d,const void*s,unsigned n){ unsigned char*a=d; const unsigned char*b=s; while(n--) *a++=*b++; return d; }

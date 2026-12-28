@@ -111,3 +111,28 @@ _copy16:
 	add #16,r4
 	rts
 	nop
+! put 320 bytes at r5 on screen line r4
+	.global _put320
+	.align 2
+_put320: mov #10,r6
+1:	mov.l @r5+,r0
+	mov.l @r5+,r1
+	mov.l @r5+,r2
+	mov.l @r5+,r3
+	mov.l r0,@r4
+	mov.l r1,@(4,r4)
+	mov.l r2,@(8,r4)
+	mov.l r3,@(12,r4)
+	mov.l @r5+,r0
+	mov.l @r5+,r1
+	mov.l @r5+,r2
+	mov.l @r5+,r3
+	mov.l r0,@(16,r4)
+	mov.l r1,@(20,r4)
+	mov.l r2,@(24,r4)
+	mov.l r3,@(28,r4)
+	dt r6
+	bf/s 1b
+	add #32,r4
+	rts
+	nop

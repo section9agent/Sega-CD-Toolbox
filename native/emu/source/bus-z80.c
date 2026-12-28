@@ -56,7 +56,11 @@ static cc_u16f M68kReadByte(const void* const user_data, const cc_u32f address, 
 {
 	const cc_bool is_odd = (address & 1) != 0;
 
+#ifdef SCD_WATCH
+	extern int z80_reading; unsigned v; z80_reading=1; v=(M68kReadCallbackWithCycle(user_data, address / 2, !is_odd, is_odd, NULL, target_cycle) >> (is_odd ? 0 : 8)) & 0xFF; z80_reading=0; return v;
+#else
 	return (M68kReadCallbackWithCycle(user_data, address / 2, !is_odd, is_odd, NULL, target_cycle) >> (is_odd ? 0 : 8)) & 0xFF;
+#endif
 }
 
 static cc_u16f ReadFromM68kBus(ClownMDEmu* const clownmdemu, CPUCallbackUserData* const callback_user_data, const CycleMegaDrive target_cycle, const cc_u32f address)
